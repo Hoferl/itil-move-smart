@@ -1,0 +1,170 @@
+/* Pendler-Assistent – schlichtes, mobile-first Styling ohne Framework */
+
+:root {
+  --bg: #f3f5f8;
+  --card: #ffffff;
+  --text: #1c2430;
+  --muted: #637083;
+  --border: #d9dee6;
+  --primary: #c8102e;       /* Bahn-Rot */
+  --primary-dark: #9e0c24;
+  --ok: #1f8a4c;
+  --delay: #e07b00;
+  --cancel: #c62828;
+  --radius: 12px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.app {
+  max-width: 430px;
+  margin: 0 auto;
+  padding: 0 12px 40px;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 4px 8px;
+}
+.app-header h1 { font-size: 1.35rem; margin: 0; }
+
+h2 { font-size: 1.05rem; margin: 20px 4px 8px; }
+
+.panel {
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 14px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .08);
+}
+
+/* Formular */
+label { font-size: .85rem; color: var(--muted); }
+
+input[type="text"], input[type="time"], select {
+  width: 100%;
+  font: inherit;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+}
+input:focus, select:focus { outline: 2px solid var(--primary); outline-offset: -1px; }
+input.invalid { border-color: var(--cancel); background: #fff5f5; }
+
+.stop-fields { position: relative; }
+.field { position: relative; margin-bottom: 10px; }
+.hint { color: var(--cancel); }
+
+.swap {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-40%);
+  z-index: 2;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: #fff;
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+.stop-fields input[type="text"] { padding-right: 52px; }
+
+.suggestions {
+  position: absolute;
+  left: 0; right: 0;
+  z-index: 10;
+  margin: 2px 0 0;
+  padding: 4px 0;
+  list-style: none;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, .12);
+}
+.suggestions li { padding: 10px 12px; cursor: pointer; }
+.suggestions li:hover, .suggestions li.active { background: #fdecef; }
+.suggestions li.empty { color: var(--muted); cursor: default; }
+
+.time-row { display: flex; gap: 10px; margin: 4px 0 12px; }
+.time-row input[type="time"] { flex: 1; }
+
+.segmented {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.segmented label { display: flex; }
+.segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.segmented span {
+  padding: 10px 12px;
+  color: var(--text);
+  cursor: pointer;
+  font-size: .95rem;
+}
+.segmented input:checked + span { background: var(--primary); color: #fff; }
+.segmented input:focus-visible + span { outline: 2px solid var(--primary-dark); }
+
+button { font: inherit; cursor: pointer; }
+.primary {
+  width: 100%;
+  padding: 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--primary);
+  color: #fff;
+  font-weight: 600;
+}
+.primary:hover { background: var(--primary-dark); }
+
+/* Ergebnisse */
+.message {
+  margin: 16px 4px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--muted);
+  text-align: center;
+}
+.message.error { color: var(--cancel); }
+
+.cards { display: grid; gap: 10px; margin-top: 12px; }
+
+.card {
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .08);
+  border-left: 4px solid var(--ok);
+}
+.card.delay { border-left-color: var(--delay); }
+.card.cancel { border-left-color: var(--cancel); }
+.card.cancel .times { text-decoration: line-through; color: var(--muted); }
+
+.card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.times { font-size: 1.45rem; font-weight: 700; letter-spacing: .5px; }
+.route { font-size: .85rem; color: var(--muted); }
+.details { font-size: .9rem; color: var(--muted); margin-top: 2px; }
+
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: .8rem;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+}
+.badge.delay { background: var(--delay); }
+.badge.cancel { background: var(--cancel); }
