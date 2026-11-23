@@ -1,0 +1,10 @@
+# Kompilierte Binaries
+pendler-assistent
+*.exe
+*.test
+*.out
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store

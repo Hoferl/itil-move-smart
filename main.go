@@ -1,0 +1,35 @@
+// Pendler-Assistent – Prototyp für Sprint 1.
+//
+// Start: go run .   →   http://localhost:8080
+package main
+
+import (
+	"embed"
+	"io/fs"
+	"log"
+	"net/http"
+)
+
+//go:embed static
+var staticFiles embed.FS
+
+const addr = ":8080"
+
+// newMux registriert alle Routen. Als eigene Funktion, damit Tests den
+// kompletten Server mit httptest starten können.
+func newMux() *http.ServeMux {
+	mux := http.NewServeMux()
+
+	static, err := fs.Sub(staticFiles, "static")
+	if err != nil {
+		log.Fatal(err)
+	}
+	mux.Handle("GET /", http.FileServerFS(static))
+
+	return mux
+}
+
+func main() {
+	log.Printf("Pendler-Assistent läuft auf http://localhost%s", addr)
+	log.Fatal(http.ListenAndServe(addr, newMux()))
+}
