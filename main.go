@@ -30,6 +30,12 @@ func newMux() *http.ServeMux {
 	mux.HandleFunc("GET /api/stops", handleStops)
 	mux.HandleFunc("GET /api/connections", handleConnections)
 
+	// Störungen und Live-Events (User Story 2)
+	mux.HandleFunc("GET /api/events", handleEvents)
+	mux.HandleFunc("POST /admin/disruption", handleSetDisruption)
+	mux.HandleFunc("DELETE /admin/disruption/{connectionId}", handleClearDisruption)
+	mux.HandleFunc("GET /admin/disruptions", handleListDisruptions)
+
 	return mux
 }
 
