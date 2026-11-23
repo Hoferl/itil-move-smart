@@ -168,3 +168,67 @@ button { font: inherit; cursor: pointer; }
 }
 .badge.delay { background: var(--delay); }
 .badge.cancel { background: var(--cancel); }
+
+/* Beobachten */
+.watch-btn {
+  margin-top: 10px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--primary);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--primary);
+  font-weight: 600;
+}
+.watch-btn.active { background: var(--primary); color: #fff; }
+
+.empty-hint { margin: 0 4px; font-size: .9rem; color: var(--muted); }
+#watched:empty { margin-top: 0; }
+
+/* Hinweis bei getrennter Live-Verbindung */
+.offline {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fff4e0;
+  color: #8a4b00;
+  font-size: .9rem;
+  text-align: center;
+}
+
+/* Pop-ups (Toasts) oben auf der Seite */
+.toasts {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  width: min(410px, calc(100% - 16px));
+  display: grid;
+  gap: 8px;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .25);
+  animation: slide-in .25s ease-out;
+}
+.toast p { margin: 0; flex: 1; }
+.toast.delay { background: var(--delay); }
+.toast.cancel { background: var(--cancel); }
+.toast-close {
+  border: 1px solid rgba(255, 255, 255, .8);
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  padding: 6px 10px;
+}
+@keyframes slide-in {
+  from { transform: translateY(-20px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}

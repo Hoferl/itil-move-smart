@@ -7,10 +7,24 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Pop-ups bei Störungen beobachteter Verbindungen -->
+  <div id="toasts" class="toasts" aria-live="assertive"></div>
+
   <main class="app">
     <header class="app-header">
       <h1>Pendler-Assistent</h1>
     </header>
+
+    <p id="offline" class="offline" hidden>Live-Verbindung getrennt – verbinde neu …</p>
+
+    <!-- Beobachtete Verbindungen (User Story 2) -->
+    <section>
+      <h2>Meine beobachteten Verbindungen</h2>
+      <p id="watched-empty" class="empty-hint">Noch keine. Suche eine Verbindung und tippe auf „Beobachten“, um bei Verspätungen und Ausfällen benachrichtigt zu werden.</p>
+      <div id="watched" class="cards"></div>
+    </section>
+
+    <h2>Verbindung suchen</h2>
 
     <!-- Suche (User Story 1) -->
     <section class="panel">

@@ -146,6 +146,12 @@ function renderCard(conn) {
   const via = conn.via.length > 0 ? "über " + conn.via.join(", ") : "direkt";
   card.append(el("div", "details", `${formatDuration(conn.duration)} · ${transfers} · ${via}`));
 
+  const watching = watched.has(conn.id);
+  const btn = el("button", "watch-btn" + (watching ? " active" : ""), watching ? "Beobachtung beenden" : "Beobachten");
+  btn.type = "button";
+  btn.addEventListener("click", () => toggleWatch(conn));
+  card.append(btn);
+
   return card;
 }
 
@@ -214,6 +220,171 @@ function swapStops() {
 }
 
 // ---------------------------------------------------------------------------
+// Beobachtete Verbindungen (User Story 2)
+// Gespeichert im Speicher (Map) und zusätzlich in localStorage, damit sie
+// ein Neuladen überstehen. Der Server kennt keine Beobachtungen.
+// ---------------------------------------------------------------------------
+
+const STORAGE_KEY = "pendler-assistent.watched";
+const watched = new Map(); // connectionId → Verbindung (wie von /api/connections)
+
+function loadWatched() {
+  try {
+    const list = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    list.forEach((conn) => watched.set(conn.id, conn));
+  } catch {
+    // localStorage nicht verfügbar oder kaputt: einfach leer starten
+  }
+}
+
+function saveWatched() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([...watched.values()]));
+  } catch {
+    // ignorieren, Beobachtung funktioniert dann nur bis zum Neuladen
+  }
+}
+
+function toggleWatch(conn) {
+  if (watched.has(conn.id)) {
+    watched.delete(conn.id);
+  } else {
+    watched.set(conn.id, { ...conn });
+    askNotificationPermission();
+  }
+  saveWatched();
+  renderAll();
+}
+
+function renderWatched() {
+  const list = [...watched.values()].sort((a, b) => a.departure.localeCompare(b.departure));
+  $("watched").replaceChildren(...list.map(renderCard));
+  $("watched-empty").hidden = list.length > 0;
+}
+
+function renderAll() {
+  renderResults();
+  renderWatched();
+}
+
+// ---------------------------------------------------------------------------
+// Benachrichtigungen
+// ---------------------------------------------------------------------------
+
+/** Fragt die Erlaubnis für Systembenachrichtigungen an (nur einmal, beim ersten "Beobachten"). */
+function askNotificationPermission() {
+  if ("Notification" in window && Notification.permission === "default") {
+    Notification.requestPermission().catch(() => {});
+  }
+}
+
+/** Text der Benachrichtigung für ein Störungs-Event. */
+function notificationText(ev) {
+  const conn = `Ihre Verbindung ${ev.from} → ${ev.to} (${ev.departure})`;
+  return ev.type === "cancel" ? `${conn} fällt aus.` : `${conn} hat +${ev.delayMinutes} min Verspätung.`;
+}
+
+/** Zeigt ein schließbares Pop-up oben auf der Seite. */
+function showToast(text, type) {
+  const toast = el("div", "toast " + type);
+  toast.setAttribute("role", "alert");
+  toast.append(el("p", "", text));
+  const close = el("button", "toast-close", "Schließen");
+  close.type = "button";
+  close.addEventListener("click", () => toast.remove());
+  toast.append(close);
+  $("toasts").prepend(toast);
+}
+
+/** Systembenachrichtigung, falls erlaubt. */
+function showSystemNotification(text, tag) {
+  try {
+    if ("Notification" in window && Notification.permission === "granted") {
+      new Notification("Pendler-Assistent", { body: text, tag });
+    }
+  } catch {
+    // z. B. nicht unterstützt: Pop-up in der Seite reicht
+  }
+}
+
+/**
+ * Verarbeitet ein Störungs-Event: Status in Ergebnisliste und bei den
+ * beobachteten Verbindungen aktualisieren und – nur wenn die Verbindung
+ * beobachtet wird und der Server notify=true meldet (Ausfall oder
+ * Verspätung > 5 min) – benachrichtigen.
+ */
+function handleDisruption(ev) {
+  const status = ev.type === "resolved" ? "ok" : ev.type;
+  const delay = ev.type === "delay" ? ev.delayMinutes : 0;
+
+  for (const conn of lastResults) {
+    if (conn.id === ev.connectionId) {
+      conn.status = status;
+      conn.delayMinutes = delay;
+    }
+  }
+
+  const w = watched.get(ev.connectionId);
+  if (w) {
+    w.status = status;
+    w.delayMinutes = delay;
+    saveWatched();
+    if (ev.notify) {
+      const text = notificationText(ev);
+      showToast(text, ev.type);
+      showSystemNotification(text, ev.connectionId);
+    }
+  }
+  renderAll();
+}
+
+/**
+ * Gleicht den Status der beobachteten Verbindungen mit dem Server ab
+ * (beim Laden und nach einem Neuverbinden), damit verpasste Events nicht
+ * verloren gehen. Nur geänderte Verbindungen werden wie ein Event behandelt.
+ */
+async function syncWatched() {
+  if (watched.size === 0) return;
+  try {
+    const active = await fetchJSON("/admin/disruptions");
+    const byId = new Map(active.map((d) => [d.connectionId, d]));
+    for (const w of [...watched.values()]) {
+      const d = byId.get(w.id);
+      if (d && (d.type !== w.status || d.delayMinutes !== w.delayMinutes)) {
+        handleDisruption(d);
+      } else if (!d && w.status !== "ok") {
+        handleDisruption({ connectionId: w.id, type: "resolved", delayMinutes: 0, notify: false });
+      }
+    }
+  } catch {
+    // nächster Versuch beim nächsten Verbinden
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Live-Verbindung zum Server (SSE)
+// ---------------------------------------------------------------------------
+
+function connectEvents() {
+  const source = new EventSource("/api/events");
+  source.addEventListener("disruption", (e) => {
+    try {
+      handleDisruption(JSON.parse(e.data));
+    } catch (err) {
+      console.error("Ungültiges Event", err);
+    }
+  });
+  source.addEventListener("open", () => {
+    $("offline").hidden = true;
+    syncWatched();
+  });
+  // EventSource verbindet sich selbst neu, wir zeigen nur einen Hinweis.
+  source.addEventListener("error", () => {
+    $("offline").hidden = false;
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------
 
@@ -223,6 +394,10 @@ function init() {
   $("swap").addEventListener("click", swapStops);
   $("time").value = nowHHMM();
   $("search-form").addEventListener("submit", search);
+
+  loadWatched();
+  renderWatched();
+  connectEvents();
 }
 
 init();
