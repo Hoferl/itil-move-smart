@@ -36,6 +36,11 @@ func newMux() *http.ServeMux {
 	mux.HandleFunc("DELETE /admin/disruption/{connectionId}", handleClearDisruption)
 	mux.HandleFunc("GET /admin/disruptions", handleListDisruptions)
 
+	// Admin-Seite für die Demo
+	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, static, "admin.html")
+	})
+
 	return mux
 }
 

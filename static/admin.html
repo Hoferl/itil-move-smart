@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin – Störungen auslösen</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .admin-header { color: var(--muted); font-size: .9rem; margin: 0 4px 12px; }
+    .row { display: flex; gap: 10px; margin-bottom: 10px; }
+    .row > * { flex: 1; }
+    .pick { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+    .pick input { width: 20px; height: 20px; accent-color: var(--primary); }
+    .pick .card { flex: 1; }
+    .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+    .actions button { padding: 10px 6px; border-radius: 8px; border: 1px solid var(--border); background: #fff; font-weight: 600; }
+    .actions button:disabled { opacity: .4; cursor: not-allowed; }
+    .actions .delay { border-color: var(--delay); color: var(--delay); }
+    .actions .cancel { border-color: var(--cancel); color: var(--cancel); }
+    .actions .resolve { grid-column: span 2; }
+    .status-line { min-height: 1.4em; margin: 10px 4px 0; font-size: .9rem; color: var(--muted); }
+    .status-line.error { color: var(--cancel); }
+    .active-item { display: flex; align-items: center; gap: 10px; }
+    .active-item .info { flex: 1; }
+    .active-item button { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: #fff; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="app-header">
+      <h1>Admin: Störungen</h1>
+      <a href="/" target="_blank">Fahrgast-Ansicht ↗</a>
+    </header>
+    <p class="admin-header">Nur für die Demo. Störungen gehen sofort per Live-Event an alle offenen Fahrgast-Ansichten.</p>
+
+    <section class="panel">
+      <div class="row">
+        <div><label for="from">Von</label><select id="from"></select></div>
+        <div><label for="to">Nach</label><select id="to"></select></div>
+      </div>
+      <div class="row">
+        <div><label for="time">Abfahrt ab</label><input id="time" type="time"></div>
+        <div style="display:flex;align-items:flex-end"><button id="load" class="primary" type="button">Verbindungen laden</button></div>
+      </div>
+    </section>
+
+    <h2>Verbindung wählen</h2>
+    <div id="connections" class="cards"><p class="empty-hint">Noch nichts geladen.</p></div>
+
+    <section class="panel" style="margin-top:12px">
+      <div id="selected" class="empty-hint">Keine Verbindung ausgewählt.</div>
+      <div class="actions">
+        <button type="button" class="delay" data-delay="5" disabled>+5 min</button>
+        <button type="button" class="delay" data-delay="10" disabled>+10 min</button>
+        <button type="button" class="delay" data-delay="20" disabled>+20 min</button>
+        <button type="button" class="cancel" id="cancel" disabled>Ausfall</button>
+        <button type="button" class="resolve" id="resolve" disabled>Störung aufheben</button>
+      </div>
+      <p id="status" class="status-line"></p>
+    </section>
+
+    <h2>Aktive Störungen</h2>
+    <div id="active" class="cards"></div>
+  </main>
+
+  <script>
+    "use strict";
+
+    const $ = (id) => document.getElementById(id);
+    let selectedId = null;
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    async function fetchJSON(url, options) {
+      const res = await fetch(url, options);
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
+      return data;
+    }
+
+    function showStatus(text, isError) {
+      $("status").textContent = text;
+      $("status").classList.toggle("error", !!isError);
+    }
+
+    function statusText(type, delay) {
+      if (type === "cancel") return "Fällt aus";
+      if (type === "delay") return `+${delay} min`;
+      return "";
+    }
+
+    function setSelected(conn) {
+      selectedId = conn ? conn.id : null;
+      $("selected").textContent = conn
+        ? `Ausgewählt: ${conn.from} → ${conn.to}, ${conn.departure} → ${conn.arrival}`
+        : "Keine Verbindung ausgewählt.";
+      document.querySelectorAll(".actions button").forEach((b) => (b.disabled = !conn));
+    }
+
+    // Orte in die Auswahllisten laden
+    async function loadStops() {
+      const stops = await fetchJSON("/api/stops");
+      for (const select of [$("from"), $("to")]) {
+        select.replaceChildren(...stops.map((s) => {
+          const opt = el("option", "", s.name);
+          opt.value = s.id;
+          return opt;
+        }));
+      }
+      $("from").value = "wien-hbf";
+      $("to").value = "linz-hbf";
+    }
+
+    // Passende Verbindungen über /api/connections laden
+    async function loadConnections() {
+      const params = new URLSearchParams({ from: $("from").value, to: $("to").value, time: $("time").value, mode: "departure" });
+      const box = $("connections");
+      try {
+        const list = await fetchJSON("/api/connections?" + params);
+        if (list.length === 0) {
+          box.replaceChildren(el("p", "empty-hint", "Keine Verbindungen ab dieser Uhrzeit."));
+          setSelected(null);
+          return;
+        }
+        box.replaceChildren(...list.map((c) => {
+          const label = el("label", "pick");
+          const radio = el("input");
+          radio.type = "radio";
+          radio.name = "conn";
+          radio.checked = c.id === selectedId;
+          radio.addEventListener("change", () => setSelected(c));
+          const card = el("div", "card " + c.status);
+          const top = el("div", "card-top");
+          top.append(el("span", "times", `${c.departure} → ${c.arrival}`));
+          if (c.status !== "ok") top.append(el("span", "badge " + c.status, statusText(c.status, c.delayMinutes)));
+          card.append(top, el("div", "details", c.via.length ? "über " + c.via.join(", ") : "direkt"));
+          label.append(radio, card);
+          return label;
+        }));
+        if (!list.some((c) => c.id === selectedId)) setSelected(null);
+      } catch (err) {
+        box.replaceChildren(el("p", "empty-hint", "Fehler: " + err.message));
+      }
+    }
+
+    // Liste der aktiven Störungen
+    async function loadActive() {
+      const list = await fetchJSON("/admin/disruptions");
+      const box = $("active");
+      if (list.length === 0) {
+        box.replaceChildren(el("p", "empty-hint", "Keine aktiven Störungen."));
+        return;
+      }
+      box.replaceChildren(...list.map((d) => {
+        const card = el("div", "card active-item " + d.type);
+        const info = el("div", "info");
+        info.append(el("div", "", `${d.from} → ${d.to}, ${d.departure}`));
+        info.append(el("span", "badge " + d.type, statusText(d.type, d.delayMinutes)));
+        const btn = el("button", "", "Aufheben");
+        btn.type = "button";
+        btn.addEventListener("click", () => resolve(d.connectionId));
+        card.append(info, btn);
+        return card;
+      }));
+    }
+
+    async function refresh() {
+      await Promise.all([loadActive(), loadConnections()]);
+    }
+
+    async function trigger(body) {
+      try {
+        const ev = await fetchJSON("/admin/disruption", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        showStatus(`Gesendet: ${ev.from} → ${ev.to} (${ev.departure}) ${statusText(ev.type, ev.delayMinutes)}`
+          + (ev.notify ? "" : " – unter der Schwelle, keine Benachrichtigung"));
+      } catch (err) {
+        showStatus("Fehler: " + err.message, true);
+      }
+      refresh();
+    }
+
+    async function resolve(connectionId) {
+      try {
+        const ev = await fetchJSON("/admin/disruption/" + encodeURIComponent(connectionId), { method: "DELETE" });
+        showStatus(`Aufgehoben: ${ev.from} → ${ev.to} (${ev.departure})`);
+      } catch (err) {
+        showStatus("Fehler: " + err.message, true);
+      }
+      refresh();
+    }
+
+    function init() {
+      const d = new Date();
+      $("time").value = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+
+      $("load").addEventListener("click", loadConnections);
+      document.querySelectorAll("button[data-delay]").forEach((b) =>
+        b.addEventListener("click", () =>
+          trigger({ connectionId: selectedId, type: "delay", delayMinutes: Number(b.dataset.delay) })));
+      $("cancel").addEventListener("click", () => trigger({ connectionId: selectedId, type: "cancel" }));
+      $("resolve").addEventListener("click", () => resolve(selectedId));
+
+      // Liste aktuell halten, auch wenn ein anderer Admin-Tab etwas ändert
+      new EventSource("/api/events").addEventListener("disruption", refresh);
+
+      loadStops().then(loadConnections).catch((err) => showStatus("Fehler: " + err.message, true));
+      loadActive().catch(() => {});
+    }
+
+    init();
+  </script>
+</body>
+</html>
