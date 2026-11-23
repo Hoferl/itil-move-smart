@@ -26,6 +26,10 @@ func newMux() *http.ServeMux {
 	}
 	mux.Handle("GET /", http.FileServerFS(static))
 
+	// Suche (User Story 1)
+	mux.HandleFunc("GET /api/stops", handleStops)
+	mux.HandleFunc("GET /api/connections", handleConnections)
+
 	return mux
 }
 
