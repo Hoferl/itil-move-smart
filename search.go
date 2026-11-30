@@ -119,6 +119,8 @@ type connectionJSON struct {
 	Accessible   bool     `json:"accessible"`
 	Mode         string   `json:"mode"`    // "Zug" oder "Bus"
 	StopIDs      []string `json:"stopIds"` // Start, Via, Ziel
+	// Namen der Orte dieser Verbindung mit Aufzugsstörung, sonst leer
+	ElevatorOutages []string `json:"elevatorOutages"`
 }
 
 func toJSON(c Connection) connectionJSON {
@@ -137,6 +139,8 @@ func toJSON(c Connection) connectionJSON {
 		Accessible:   c.Accessible,
 		Mode:         c.Mode,
 		StopIDs:      c.StopIDs(),
+
+		ElevatorOutages: elevatorOutageNames(c),
 	}
 }
 

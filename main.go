@@ -1,4 +1,4 @@
-// Pendler-Assistent – Prototyp für Sprint 1.
+// MoveSmart (Pendler-Assistent) – Prototyp, Sprint 1 und 2.
 //
 // Start: go run .   →   http://localhost:8080
 package main
@@ -35,6 +35,11 @@ func newMux() *http.ServeMux {
 	mux.HandleFunc("POST /admin/disruption", handleSetDisruption)
 	mux.HandleFunc("DELETE /admin/disruption/{connectionId}", handleClearDisruption)
 	mux.HandleFunc("GET /admin/disruptions", handleListDisruptions)
+
+	// Aufzugsstörungen (Sprint 2)
+	mux.HandleFunc("POST /admin/elevator-outage", handleSetElevatorOutage)
+	mux.HandleFunc("DELETE /admin/elevator-outage/{stopId}", handleClearElevatorOutage)
+	mux.HandleFunc("GET /admin/elevator-outages", handleListElevatorOutages)
 
 	// Admin-Seite für die Demo
 	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) {

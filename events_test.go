@@ -32,6 +32,14 @@ func doRequest(t *testing.T, method, url, body string) (int, map[string]any) {
 	return resp.StatusCode, out
 }
 
+func decodeJSON(t *testing.T, resp *http.Response, v any) {
+	t.Helper()
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(v); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestShouldNotify(t *testing.T) {
 	tests := []struct {
 		typ   string
@@ -184,6 +192,25 @@ func TestSSE(t *testing.T) {
 	json.Unmarshal([]byte(strings.TrimPrefix(waitFor("data: "), "data: ")), &ev)
 	if ev.Type != "resolved" || ev.Notify {
 		t.Errorf("Event nach Aufheben = %+v", ev)
+	}
+
+	// Aufzugsstörung: Event "elevator"
+	resetElevators()
+	defer resetElevators()
+	doRequest(t, "POST", srv.URL+"/admin/elevator-outage", `{"stopId": "wien-meidling"}`)
+	waitFor("event: elevator")
+	var el elevatorEvent
+	json.Unmarshal([]byte(strings.TrimPrefix(waitFor("data: "), "data: ")), &el)
+	if el != (elevatorEvent{StopID: "wien-meidling", StopName: "Wien Meidling", Status: "out"}) {
+		t.Errorf("elevator-Event = %+v", el)
+	}
+	// Erneutes Melden ändert nichts und sendet kein Event; Reparatur schon.
+	doRequest(t, "POST", srv.URL+"/admin/elevator-outage", `{"stopId": "wien-meidling"}`)
+	doRequest(t, "DELETE", srv.URL+"/admin/elevator-outage/wien-meidling", "")
+	waitFor("event: elevator")
+	json.Unmarshal([]byte(strings.TrimPrefix(waitFor("data: "), "data: ")), &el)
+	if el.Status != "resolved" {
+		t.Errorf("elevator-Event nach Reparatur = %+v (doppeltes 'out' gesendet?)", el)
 	}
 
 	// Nach dem Trennen wird der Client entfernt

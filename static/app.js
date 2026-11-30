@@ -248,9 +248,9 @@ function renderWatched() {
   $("watched-alert").hidden = !list.some(isDisturbed);
 }
 
-/** Ist eine Verbindung gestört (Verspätung, Ausfall)? */
+/** Ist eine Verbindung gestört (Verspätung, Ausfall oder Aufzug außer Betrieb)? */
 function isDisturbed(conn) {
-  return conn.status !== "ok";
+  return conn.status !== "ok" || (conn.elevatorOutages || []).length > 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -387,6 +387,38 @@ function handleDisruption(ev) {
   renderAll();
 }
 
+/** Alle bekannten Verbindungen (Suchergebnisse und beobachtete). */
+function allKnownConnections() {
+  return [...lastResults, ...watched.values()];
+}
+
+/**
+ * Verarbeitet ein Aufzugs-Event ({stopId, stopName, status: "out"|"resolved"}):
+ * Badge bei allen Verbindungen über diesen Ort setzen bzw. entfernen. Bei
+ * "out" bekommt jede betroffene beobachtete Verbindung ein Pop-up – egal ob
+ * sie barrierefrei beobachtet wird oder nicht. "resolved" ohne Pop-up.
+ */
+function handleElevator(ev) {
+  const affectedWatched = [];
+  for (const conn of allKnownConnections()) {
+    if (!(conn.stopIds || []).includes(ev.stopId)) continue;
+    const known = conn.elevatorOutages || [];
+    const isNew = ev.status === "out" && !known.includes(ev.stopName);
+    conn.elevatorOutages = known.filter((n) => n !== ev.stopName);
+    if (ev.status === "out") conn.elevatorOutages.push(ev.stopName);
+    // Pop-up nur für beobachtete Verbindungen, für die die Störung neu ist
+    if (isNew && watched.get(conn.id) === conn) affectedWatched.push(conn);
+  }
+  saveWatched();
+  renderAll();
+
+  for (const conn of affectedWatched) {
+    const text = `Aufzug in ${ev.stopName} außer Betrieb – betrifft Ihre Verbindung ${conn.from} → ${conn.to} (${conn.departure}).`;
+    showToast(text, "elevator", { view: true });
+    showSystemNotification(text, "elevator-" + conn.id);
+  }
+}
+
 /**
  * Gleicht den Status der beobachteten Verbindungen mit dem Server ab
  * (beim Laden und nach einem Neuverbinden), damit verpasste Events nicht
@@ -395,6 +427,7 @@ function handleDisruption(ev) {
 async function syncWatched() {
   if (watched.size === 0) return;
   try {
+    // Verspätungen und Ausfälle
     const active = await fetchJSON("/admin/disruptions");
     const byId = new Map(active.map((d) => [d.connectionId, d]));
     for (const w of [...watched.values()]) {
@@ -405,6 +438,20 @@ async function syncWatched() {
         handleDisruption({ connectionId: w.id, type: "resolved", delayMinutes: 0, notify: false });
       }
     }
+
+    // Aufzüge: neue Störungen wie ein Event behandeln (mit Pop-up),
+    // behobene still entfernen.
+    const outages = await fetchJSON("/admin/elevator-outages");
+    for (const w of [...watched.values()]) {
+      const current = outages.filter((o) => (w.stopIds || []).includes(o.stopId));
+      const known = w.elevatorOutages || [];
+      w.elevatorOutages = known.filter((name) => current.some((o) => o.stopName === name));
+      for (const o of current) {
+        if (!w.elevatorOutages.includes(o.stopName)) handleElevator({ ...o, status: "out" });
+      }
+    }
+    saveWatched();
+    renderAll();
   } catch {
     // nächster Versuch beim nächsten Verbinden
   }
@@ -419,6 +466,13 @@ function connectEvents() {
   source.addEventListener("disruption", (e) => {
     try {
       handleDisruption(JSON.parse(e.data));
+    } catch (err) {
+      console.error("Ungültiges Event", err);
+    }
+  });
+  source.addEventListener("elevator", (e) => {
+    try {
+      handleElevator(JSON.parse(e.data));
     } catch (err) {
       console.error("Ungültiges Event", err);
     }

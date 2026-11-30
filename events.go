@@ -108,19 +108,21 @@ func (b *broker) count() int {
 	return len(b.clients)
 }
 
-// publish sendet ein Event an alle Clients. Ist der Puffer eines Clients
-// voll, wird das Event für ihn verworfen statt zu blockieren.
-func (b *broker) publish(ev disruptionEvent) {
-	data, err := json.Marshal(ev)
+// publish sendet ein Event mit Namen (z. B. "disruption", "elevator") und
+// JSON-Daten an alle Clients. Ist der Puffer eines Clients voll, wird das
+// Event für ihn verworfen statt zu blockieren.
+func (b *broker) publish(name string, v any) {
+	data, err := json.Marshal(v)
 	if err != nil {
 		log.Printf("event: %v", err)
 		return
 	}
+	msg := []byte(fmt.Sprintf("event: %s\ndata: %s\n\n", name, data))
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for ch := range b.clients {
 		select {
-		case ch <- data:
+		case ch <- msg:
 		default:
 		}
 	}
@@ -150,8 +152,8 @@ func handleEvents(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done(): // Client hat die Verbindung getrennt
 			return
-		case data := <-ch:
-			fmt.Fprintf(w, "event: disruption\ndata: %s\n\n", data)
+		case msg := <-ch:
+			w.Write(msg)
 			flusher.Flush()
 		case <-ticker.C:
 			fmt.Fprint(w, ": ping\n\n")
@@ -201,7 +203,7 @@ func handleSetDisruption(w http.ResponseWriter, r *http.Request) {
 	disruptionsMu.Unlock()
 
 	ev := newEvent(c, req.Type, req.DelayMinutes)
-	events.publish(ev)
+	events.publish("disruption", ev)
 	writeJSON(w, http.StatusOK, ev)
 }
 
@@ -223,7 +225,7 @@ func handleClearDisruption(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ev := newEvent(c, "resolved", 0)
-	events.publish(ev)
+	events.publish("disruption", ev)
 	writeJSON(w, http.StatusOK, ev)
 }
 
