@@ -109,7 +109,8 @@ function markValid(input, hint, valid) {
 
 /** Baut eine Karte für eine Verbindung. */
 function renderCard(conn) {
-  const card = el("article", "card " + conn.status);
+  const elevator = conn.status === "ok" && (conn.elevatorOutages || []).length > 0;
+  const card = el("article", "card " + conn.status + (elevator ? " elevator" : ""));
   card.dataset.id = conn.id;
 
   card.append(el("div", "times", `${conn.departure} → ${conn.arrival}`));

@@ -192,7 +192,7 @@ button { font: inherit; cursor: pointer; }
   box-shadow: 0 1px 3px rgba(0, 0, 0, .08);
   border-left: 4px solid var(--ok);
 }
-.card.delay { border-left-color: var(--delay); }
+.card.delay, .card.elevator { border-left-color: var(--delay); }
 .card.cancel { border-left-color: var(--cancel); }
 .card.cancel .times { text-decoration: line-through; color: var(--muted); }
 
