@@ -224,13 +224,15 @@ function saveWatched() {
   }
 }
 
-function toggleWatch(conn) {
+function toggleWatch(conn, accessibleOnly) {
   // Bleibt bewusst im aktuellen Tab; eine kurze Bestätigung reicht.
   if (watched.has(conn.id)) {
     watched.delete(conn.id);
     showToast("Beobachtung beendet", "info", { autoHide: 2500 });
   } else {
-    watched.set(conn.id, { ...conn });
+    const entry = { ...conn, lastNotified: null };
+    if (accessibleOnly !== undefined) entry.accessibleOnly = accessibleOnly;
+    watched.set(conn.id, entry);
     askNotificationPermission();
     showToast(`${conn.from} → ${conn.to} (${conn.departure}) wird beobachtet`, "info", { autoHide: 2500 });
   }
@@ -240,7 +242,7 @@ function toggleWatch(conn) {
 
 function renderWatched() {
   const list = [...watched.values()].sort((a, b) => a.departure.localeCompare(b.departure));
-  $("watched").replaceChildren(...list.map(renderCard));
+  $("watched").replaceChildren(...list.map(renderWatchedCard));
   $("watched-empty").hidden = list.length > 0;
 
   // Tab-Beschriftung: Anzahl und roter Punkt, wenn etwas gestört ist
@@ -251,6 +253,110 @@ function renderWatched() {
 /** Ist eine Verbindung gestört (Verspätung, Ausfall oder Aufzug außer Betrieb)? */
 function isDisturbed(conn) {
   return conn.status !== "ok" || (conn.elevatorOutages || []).length > 0;
+}
+
+// ---------------------------------------------------------------------------
+// Alternativen (US05): bei gestörten beobachteten Verbindungen
+// ---------------------------------------------------------------------------
+
+const NO_ALTERNATIVE_TEXT = "Leider keine Alternative innerhalb der nächsten 90 Minuten gefunden.";
+const alternatives = new Map(); // connectionId → Alternativen (nur im Speicher)
+
+/** Braucht eine beobachtete Verbindung eine Alternative? (Ausfall oder Verspätung > 5 min) */
+function needsAlternative(w) {
+  return w.status === "cancel" || (w.status === "delay" && w.delayMinutes > NOTIFY_DELAY_MINUTES);
+}
+
+/** Lädt bis zu 2 Alternativen; barrierefrei, wenn mit Filter beobachtet. */
+function loadAlternatives(w) {
+  const params = new URLSearchParams({ connectionId: w.id, accessible: String(!!w.accessibleOnly) });
+  return fetchJSON("/api/alternatives?" + params);
+}
+
+/** Lädt die Alternativen aller gestörten beobachteten Verbindungen neu. */
+async function refreshAlternatives() {
+  for (const w of [...watched.values()]) {
+    if (!needsAlternative(w)) {
+      alternatives.delete(w.id);
+      continue;
+    }
+    try {
+      alternatives.set(w.id, await loadAlternatives(w));
+    } catch {
+      // offline: alte Liste behalten
+    }
+  }
+  renderWatched();
+}
+
+/** Eine Alternative kompakt: Zeiten, Badges (inkl. Verkehrsmittel), Details. */
+function renderAlternative(alt) {
+  const row = el("div", "alt");
+  row.append(el("div", "alt-times", `${alt.departure} → ${alt.arrival}`));
+  row.append(connectionBadges(alt, { showMode: true }));
+  return row;
+}
+
+/** Kurzform für die Systembenachrichtigung. */
+function alternativeShortText(alts) {
+  if (!alts) return "";
+  if (alts.length === 0) return " " + NO_ALTERNATIVE_TEXT;
+  const a = alts[0];
+  return ` Alternative: ${a.mode} ${a.departure} → ${a.arrival}${a.accessible ? " (barrierefrei)" : ""}.`;
+}
+
+/** Inhalt für das Pop-up: die beste Alternative oder der Hinweis, dass es keine gibt. */
+function popupAlternative(alts) {
+  const box = el("div", "toast-alt");
+  if (alts.length === 0) {
+    box.append(el("p", "alt-none", NO_ALTERNATIVE_TEXT));
+    return box;
+  }
+  box.append(el("div", "alt-label", "Alternative:"), renderAlternative(alts[0]));
+  return box;
+}
+
+/**
+ * Zeigt ein Störungs-Pop-up mit Alternative. Die Alternative wird vor dem
+ * Anzeigen geladen; ist der Server nicht erreichbar, kommt das Pop-up ohne.
+ */
+async function notifyWithAlternative(w, text, type, tag) {
+  let alts = null;
+  try {
+    alts = await loadAlternatives(w);
+    alternatives.set(w.id, alts);
+  } catch {
+    // ohne Alternative weiter
+  }
+  showToast(text, type, { view: true, extra: alts ? popupAlternative(alts) : null });
+  showSystemNotification(text + alternativeShortText(alts), tag);
+}
+
+/** Karte im Tab "Beobachtet": wie in der Suche, plus Block "Alternative". */
+function renderWatchedCard(w) {
+  const card = renderCard(w);
+  if (!needsAlternative(w)) return card;
+
+  const box = el("div", "alternatives");
+  box.append(el("div", "alt-heading", "Alternative"));
+  const alts = alternatives.get(w.id);
+  if (!alts) {
+    box.append(el("p", "alt-none", "Alternativen werden geladen …"));
+  } else if (alts.length === 0) {
+    box.append(el("p", "alt-none", NO_ALTERNATIVE_TEXT));
+  }
+  for (const alt of alts || []) {
+    const row = renderAlternative(alt);
+    const btn = el("button", "alt-watch", watched.has(alt.id) ? "Wird beobachtet" : "Alternative beobachten");
+    btn.type = "button";
+    btn.disabled = watched.has(alt.id);
+    btn.addEventListener("click", () => toggleWatch(alt, w.accessibleOnly));
+    row.append(btn);
+    box.append(row);
+  }
+  // Block vor den Beobachten-Button setzen
+  card.insertBefore(box, card.querySelector(".watch-btn"));
+  return card;
 }
 
 // ---------------------------------------------------------------------------
@@ -410,7 +516,7 @@ function showSystemNotification(text, tag) {
  * beobachteten Verbindungen aktualisieren. Ob benachrichtigt wird,
  * entscheiden die Regeln oben (shouldNotify) – nicht das Feld notify des Servers.
  */
-function handleDisruption(ev) {
+async function handleDisruption(ev) {
   const status = ev.type === "resolved" ? "ok" : ev.type;
   const delay = ev.type === "delay" ? ev.delayMinutes : 0;
 
@@ -432,15 +538,16 @@ function handleDisruption(ev) {
     w.lastNotified = rememberedState(previous, next, notify);
     saveWatched();
 
-    if (notify) {
-      const text = notificationText(ev, previous);
-      showToast(text, ev.type, { view: true });
-      showSystemNotification(text, ev.connectionId);
-    } else if (status === "ok" && wasDisturbed) {
+    if (status === "ok" && wasDisturbed) {
       showToast(`Störung aufgehoben: ${w.from} → ${w.to} (${w.departure})`, "ok", { autoHide: 4000 });
     }
+    renderAll();
+    if (notify) await notifyWithAlternative(w, notificationText(ev, previous), ev.type, ev.connectionId);
+  } else {
+    renderAll();
   }
-  renderAll();
+  // Andere Störungen ändern evtl. die Alternativen gestörter Verbindungen
+  refreshAlternatives();
 }
 
 /** Alle bekannten Verbindungen (Suchergebnisse und beobachtete). */
@@ -473,6 +580,7 @@ function handleElevator(ev) {
     showToast(text, "elevator", { view: true });
     showSystemNotification(text, "elevator-" + conn.id);
   }
+  refreshAlternatives(); // barrierefreie Alternativen hängen von Aufzügen ab
 }
 
 /**
@@ -508,6 +616,7 @@ async function syncWatched() {
     }
     saveWatched();
     renderAll();
+    refreshAlternatives();
   } catch {
     // nächster Versuch beim nächsten Verbinden
   }

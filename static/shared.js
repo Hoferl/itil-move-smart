@@ -50,8 +50,9 @@ function statusBadge(status, delayMinutes) {
  * Alle Badges einer Verbindung in einer Zeile: Störung, Barrierefreiheit,
  * Aufzugsstörungen, Bus. Nicht barrierefreie Verbindungen bekommen bewusst
  * kein Badge. Liefert null, wenn es nichts anzuzeigen gibt.
+ *   options.showMode: Verkehrsmittel immer zeigen, auch "Zug" (für Alternativen)
  */
-function connectionBadges(conn) {
+function connectionBadges(conn, options = {}) {
   const list = [statusBadge(conn.status, conn.delayMinutes)];
   if (conn.accessible) {
     list.push(badge("accessible", "♿", "Barrierefrei", "Stufenloser Zugang an allen Orten dieser Verbindung."));
@@ -61,6 +62,8 @@ function connectionBadges(conn) {
   }
   if (conn.mode === "Bus") {
     list.push(badge("bus", "🚌", "Bus", "Diese Verbindung fährt mit dem Bus (Niederflur)."));
+  } else if (options.showMode) {
+    list.push(badge("train", "🚆", "Zug"));
   }
 
   const badges = list.filter(Boolean);

@@ -216,7 +216,7 @@ button { font: inherit; cursor: pointer; }
 .badge.delay, .badge.elevator { background: var(--delay); }
 .badge.cancel { background: var(--cancel); }
 .badge.accessible, .badge.ok { background: var(--ok); }
-.badge.bus { background: #e6e9ee; color: var(--text); }
+.badge.bus, .badge.train { background: #e6e9ee; color: var(--text); }
 
 /* Checkbox "Nur barrierefreie Verbindungen" (ganzer Text ist klickbar) */
 .check {
@@ -295,3 +295,39 @@ button { font: inherit; cursor: pointer; }
   from { transform: translateY(-20px); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
+
+/* Alternativen: im Pop-up und im Tab "Beobachtet" */
+.toast-alt {
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .95);
+  color: var(--text);
+}
+.alt-label { font-size: .85rem; color: var(--muted); font-weight: 600; }
+.alt-times { font-weight: 700; font-size: 1.05rem; }
+.alt-none { margin: 0; font-weight: 500; }
+.toast-alt .badges { margin-bottom: 0; }
+
+.alternatives {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f6f8fb;
+  border: 1px solid var(--border);
+}
+.alt-heading { font-weight: 700; margin-bottom: 4px; }
+.alternatives .alt { padding: 6px 0; border-top: 1px solid var(--border); }
+.alternatives .alt-heading + .alt { border-top: 0; }
+.alternatives .alt-none { color: var(--muted); font-size: .9rem; }
+.alt-watch {
+  margin-top: 4px;
+  padding: 6px 10px;
+  border: 1px solid var(--primary);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--primary);
+  font-size: .9rem;
+  font-weight: 600;
+}
+.alt-watch:disabled { border-color: var(--border); color: var(--muted); cursor: default; }
