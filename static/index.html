@@ -10,56 +10,62 @@
   <!-- Pop-ups bei Störungen beobachteter Verbindungen -->
   <div id="toasts" class="toasts" aria-live="assertive"></div>
 
-  <main class="app">
-    <header class="app-header">
-      <h1>MoveSmart</h1>
-    </header>
+  <header class="app app-header">
+    <h1>MoveSmart</h1>
+  </header>
 
+  <!-- Tab-Leiste, bleibt beim Scrollen oben sichtbar -->
+  <nav class="tabs" role="tablist" aria-label="Bereiche">
+    <button type="button" role="tab" id="tab-suche" data-tab="suche" aria-controls="panel-suche">Suche</button>
+    <button type="button" role="tab" id="tab-beobachtet" data-tab="beobachtet" aria-controls="panel-beobachtet">
+      Beobachtet <span id="watched-count">(0)</span>
+      <span id="watched-alert" class="dot" hidden role="img" aria-label="mit Störung" title="Mindestens eine beobachtete Verbindung ist gestört"></span>
+    </button>
+  </nav>
+
+  <main class="app">
     <p id="offline" class="offline" hidden>Live-Verbindung getrennt – verbinde neu …</p>
 
-    <!-- Beobachtete Verbindungen (User Story 2) -->
-    <section>
-      <h2>Meine beobachteten Verbindungen</h2>
-      <p id="watched-empty" class="empty-hint">Noch keine. Suche eine Verbindung und tippe auf „Beobachten“, um bei Verspätungen und Ausfällen benachrichtigt zu werden.</p>
-      <div id="watched" class="cards"></div>
-    </section>
-
-    <h2>Verbindung suchen</h2>
-
-    <!-- Suche (User Story 1) -->
-    <section class="panel">
-      <form id="search-form" novalidate autocomplete="off">
-        <div class="stop-fields">
-          <div class="field">
-            <label for="from">Von</label>
-            <input id="from" type="text" placeholder="Starthaltestelle" aria-autocomplete="list">
-            <ul class="suggestions" id="from-suggestions" hidden></ul>
-            <small class="hint" id="from-hint" hidden>Bitte eine Haltestelle aus der Liste wählen.</small>
+    <!-- Tab "Suche" (User Story 1) -->
+    <section id="panel-suche" class="tab-panel" role="tabpanel" aria-labelledby="tab-suche">
+      <div class="panel">
+        <form id="search-form" novalidate autocomplete="off">
+          <div class="stop-fields">
+            <div class="field">
+              <label for="from">Von</label>
+              <input id="from" type="text" placeholder="Starthaltestelle" aria-autocomplete="list">
+              <ul class="suggestions" id="from-suggestions" hidden></ul>
+              <small class="hint" id="from-hint" hidden>Bitte eine Haltestelle aus der Liste wählen.</small>
+            </div>
+            <button type="button" id="swap" class="swap" title="Start und Ziel tauschen" aria-label="Start und Ziel tauschen">⇅</button>
+            <div class="field">
+              <label for="to">Nach</label>
+              <input id="to" type="text" placeholder="Zielhaltestelle" aria-autocomplete="list">
+              <ul class="suggestions" id="to-suggestions" hidden></ul>
+              <small class="hint" id="to-hint" hidden>Bitte eine Haltestelle aus der Liste wählen.</small>
+            </div>
           </div>
-          <button type="button" id="swap" class="swap" title="Start und Ziel tauschen" aria-label="Start und Ziel tauschen">⇅</button>
-          <div class="field">
-            <label for="to">Nach</label>
-            <input id="to" type="text" placeholder="Zielhaltestelle" aria-autocomplete="list">
-            <ul class="suggestions" id="to-suggestions" hidden></ul>
-            <small class="hint" id="to-hint" hidden>Bitte eine Haltestelle aus der Liste wählen.</small>
+
+          <div class="time-row">
+            <div class="segmented" role="radiogroup" aria-label="Zeit gilt als">
+              <label><input type="radio" name="mode" value="departure" checked><span>Abfahrt</span></label>
+              <label><input type="radio" name="mode" value="arrival"><span>Ankunft</span></label>
+            </div>
+            <input id="time" type="time" required aria-label="Uhrzeit">
           </div>
-        </div>
 
-        <div class="time-row">
-          <div class="segmented" role="radiogroup" aria-label="Zeit gilt als">
-            <label><input type="radio" name="mode" value="departure" checked><span>Abfahrt</span></label>
-            <label><input type="radio" name="mode" value="arrival"><span>Ankunft</span></label>
-          </div>
-          <input id="time" type="time" required aria-label="Uhrzeit">
-        </div>
+          <button type="submit" class="primary">Verbindungen suchen</button>
+        </form>
+      </div>
 
-        <button type="submit" class="primary">Verbindungen suchen</button>
-      </form>
-    </section>
-
-    <section>
       <p id="message" class="message" hidden></p>
       <div id="results" class="cards"></div>
+    </section>
+
+    <!-- Tab "Beobachtet" (User Story 2) -->
+    <section id="panel-beobachtet" class="tab-panel" role="tabpanel" aria-labelledby="tab-beobachtet">
+      <p id="watched-empty" class="empty-hint">Du beobachtest noch keine Verbindung. Suche im Tab „Suche“ eine Verbindung und tippe auf „Beobachten“. Dann wirst du bei Verspätungen und Ausfällen automatisch benachrichtigt.</p>
+      <div id="watched" class="cards"></div>
     </section>
   </main>
 

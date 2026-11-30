@@ -16,6 +16,9 @@
 
 * { box-sizing: border-box; }
 
+/* hidden-Attribut gewinnt immer, auch gegen display aus Klassen */
+[hidden] { display: none !important; }
+
 body {
   margin: 0;
   background: var(--bg);
@@ -38,6 +41,43 @@ body {
 .app-header h1 { font-size: 1.35rem; margin: 0; }
 
 h2 { font-size: 1.05rem; margin: 20px 4px 8px; }
+
+/* Tabs "Suche" / "Beobachtet": sticky, damit sie beim Scrollen sichtbar bleiben */
+.tabs {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  max-width: 430px;
+  margin: 0 auto 12px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, .04);
+}
+.tabs button {
+  flex: 1;
+  padding: 12px 8px 10px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--muted);
+  font-size: 1rem;
+}
+.tabs button[aria-selected="true"] {
+  color: var(--text);
+  font-weight: 700;
+  border-bottom-color: var(--primary);
+}
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-left: 2px;
+  border-radius: 50%;
+  background: var(--cancel);
+  vertical-align: middle;
+}
+.tab-panel:not(.active) { display: none; }
 
 .panel {
   background: var(--card);
@@ -212,26 +252,28 @@ button { font: inherit; cursor: pointer; }
   gap: 8px;
 }
 .toast {
-  display: flex;
-  align-items: center;
-  gap: 10px;
   padding: 12px 14px;
   border-radius: var(--radius);
   color: #fff;
-  font-weight: 600;
+  background: #37414f; /* Info, z. B. "Verbindung wird beobachtet" */
   box-shadow: 0 8px 24px rgba(0, 0, 0, .25);
   animation: slide-in .25s ease-out;
 }
-.toast p { margin: 0; flex: 1; }
-.toast.delay { background: var(--delay); }
-.toast.cancel { background: var(--cancel); }
-.toast-close {
+.toast p { margin: 0; font-weight: 600; }
+.toast.ok { background: var(--ok); }
+.toast.delay, .toast.elevator { background: var(--delay); }
+.toast.cancel { background: var(--cancel); border: 3px solid #fff; outline: 2px solid var(--cancel); }
+.toast-extra { margin-top: 8px; }
+.toast-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.toast-actions button {
   border: 1px solid rgba(255, 255, 255, .8);
   border-radius: 6px;
   background: transparent;
   color: #fff;
-  padding: 6px 10px;
+  padding: 6px 12px;
+  font-weight: 600;
 }
+.toast-actions .toast-view { background: #fff; color: var(--text); }
 @keyframes slide-in {
   from { transform: translateY(-20px); opacity: 0; }
   to { transform: none; opacity: 1; }

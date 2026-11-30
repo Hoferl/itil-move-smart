@@ -1,4 +1,4 @@
-// Pendler-Assistent – Fahrgast-Ansicht (Vanilla JS, kein Build-Schritt)
+// MoveSmart (Pendler-Assistent) – Fahrgast-Ansicht (Vanilla JS, kein Build-Schritt)
 "use strict";
 
 // ---------------------------------------------------------------------------
@@ -246,11 +246,14 @@ function saveWatched() {
 }
 
 function toggleWatch(conn) {
+  // Bleibt bewusst im aktuellen Tab; eine kurze Bestätigung reicht.
   if (watched.has(conn.id)) {
     watched.delete(conn.id);
+    showToast("Beobachtung beendet", "info", { autoHide: 2500 });
   } else {
     watched.set(conn.id, { ...conn });
     askNotificationPermission();
+    showToast(`${conn.from} → ${conn.to} (${conn.departure}) wird beobachtet`, "info", { autoHide: 2500 });
   }
   saveWatched();
   renderAll();
@@ -260,6 +263,44 @@ function renderWatched() {
   const list = [...watched.values()].sort((a, b) => a.departure.localeCompare(b.departure));
   $("watched").replaceChildren(...list.map(renderCard));
   $("watched-empty").hidden = list.length > 0;
+
+  // Tab-Beschriftung: Anzahl und roter Punkt, wenn etwas gestört ist
+  $("watched-count").textContent = `(${list.length})`;
+  $("watched-alert").hidden = !list.some(isDisturbed);
+}
+
+/** Ist eine Verbindung gestört (Verspätung, Ausfall)? */
+function isDisturbed(conn) {
+  return conn.status !== "ok";
+}
+
+// ---------------------------------------------------------------------------
+// Tabs "Suche" und "Beobachtet"
+// Der aktive Tab steht im URL-Hash (#suche, #beobachtet), damit er ein
+// Neuladen übersteht. Kein Router: der inaktive Bereich wird per Klasse ausgeblendet.
+// ---------------------------------------------------------------------------
+
+const TABS = ["suche", "beobachtet"];
+
+function showTab(name) {
+  if (!TABS.includes(name)) name = "suche";
+  for (const tab of TABS) {
+    const active = tab === name;
+    $("tab-" + tab).setAttribute("aria-selected", String(active));
+    $("panel-" + tab).classList.toggle("active", active);
+  }
+  if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+}
+
+function setupTabs() {
+  for (const tab of TABS) {
+    $("tab-" + tab).addEventListener("click", () => {
+      showTab(tab);
+      window.scrollTo(0, 0);
+    });
+  }
+  window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
+  showTab(location.hash.slice(1));
 }
 
 function renderAll() {
@@ -284,16 +325,45 @@ function notificationText(ev) {
   return ev.type === "cancel" ? `${conn} fällt aus.` : `${conn} hat +${ev.delayMinutes} min Verspätung.`;
 }
 
-/** Zeigt ein schließbares Pop-up oben auf der Seite. */
-function showToast(text, type) {
+/**
+ * Zeigt ein Pop-up (Toast) oben auf der Seite.
+ *   type:     "info", "ok", "delay", "cancel" oder "elevator" (bestimmt die Farbe)
+ *   options:  extra    – zusätzlicher Inhalt unter dem Text (DOM-Knoten)
+ *             view     – Button "Ansehen" (wechselt zum Tab "Beobachtet")
+ *             autoHide – nach so vielen ms automatisch schließen (für kurze Bestätigungen)
+ * Störungs-Pop-ups bleiben stehen, bis sie geschlossen werden.
+ */
+function showToast(text, type, options = {}) {
   const toast = el("div", "toast " + type);
-  toast.setAttribute("role", "alert");
+  toast.setAttribute("role", type === "info" || type === "ok" ? "status" : "alert");
   toast.append(el("p", "", text));
-  const close = el("button", "toast-close", "Schließen");
-  close.type = "button";
-  close.addEventListener("click", () => toast.remove());
-  toast.append(close);
+  if (options.extra) {
+    const extra = el("div", "toast-extra");
+    extra.append(options.extra);
+    toast.append(extra);
+  }
+
+  if (!options.autoHide) {
+    const actions = el("div", "toast-actions");
+    if (options.view) {
+      const view = el("button", "toast-view", "Ansehen");
+      view.type = "button";
+      view.addEventListener("click", () => {
+        toast.remove();
+        showTab("beobachtet");
+      });
+      actions.append(view);
+    }
+    const close = el("button", "toast-close", "Schließen");
+    close.type = "button";
+    close.addEventListener("click", () => toast.remove());
+    actions.append(close);
+    toast.append(actions);
+  } else {
+    setTimeout(() => toast.remove(), options.autoHide);
+  }
   $("toasts").prepend(toast);
+  return toast;
 }
 
 /** Systembenachrichtigung, falls erlaubt. */
@@ -331,7 +401,7 @@ function handleDisruption(ev) {
     saveWatched();
     if (ev.notify) {
       const text = notificationText(ev);
-      showToast(text, ev.type);
+      showToast(text, ev.type, { view: true });
       showSystemNotification(text, ev.connectionId);
     }
   }
@@ -389,6 +459,7 @@ function connectEvents() {
 // ---------------------------------------------------------------------------
 
 function init() {
+  setupTabs();
   setupAutocomplete($("from"), $("from-suggestions"), $("from-hint"));
   setupAutocomplete($("to"), $("to-suggestions"), $("to-hint"));
   $("swap").addEventListener("click", swapStops);
