@@ -35,32 +35,75 @@ vorhanden, kann man mit einer temporären go.mod außerhalb des Repos testen:
 `GOTOOLCHAIN=local GOFLAGS=-modfile=/tmp/go.mod go test ./...` (die echte
 go.mod nicht ändern, keine Features neuer als die installierte Version nutzen).
 
+## Stand
+
+Sprint 1 (Suche, Beobachten, Verspätungs-/Ausfall-Pop-ups) und Sprint 2
+(Tabs, barrierefreie Verbindungen, Aufzugsstörungen, Alternativen,
+Benachrichtigungsregeln) sind umgesetzt. Anforderungen: `PROTOTYP_REQUIREMENTS.md`
+bzw. `SPRINT2_REQUIREMENTS.md` (liegen nicht im Repo, nur beim Team).
+
 ## Struktur
 
 ```
-main.go         Server-Start, Routing (Go-1.22-Muster "GET /pfad"), embed
-data.go         Datenmodell, Orte, Routenvarianten, Generierung der Abfahrten
-search.go       /api/stops, /api/connections, JSON-Darstellung einer Verbindung
-events.go       Störungen, SSE-Broker, Admin-Endpunkte für Störungen
-*_test.go       Unit-Tests (httptest für Handler und SSE)
+main.go           Server-Start, Routing (Go-1.22-Muster "GET /pfad"), embed
+data.go           Datenmodell, Orte, Routenvarianten (pair/train, Bus automatisch), Generierung
+search.go         /api/stops, /api/connections, toJSON (API-Darstellung einer Verbindung)
+events.go         Verspätungen/Ausfälle, SSE-Broker (publish(name, v)), Admin-Endpunkte
+elevators.go      Aufzugsstörungen je Ort (voreingestellt: St. Pölten Hbf), Admin-Endpunkte
+alternatives.go   /api/alternatives (5 Regeln, siehe Kommentar an findAlternatives)
+*_test.go         Unit-Tests (httptest für Handler und SSE)
 static/
-  index.html    Fahrgast-Ansicht
-  app.js        Logik der Fahrgast-Ansicht
-  style.css     gemeinsames Styling (auch Admin)
-  admin.html    Demo-Seite zum Auslösen von Störungen (Skript inline)
+  index.html      Fahrgast-Ansicht: Tabs "Suche" / "Beobachtet"
+  shared.js       $, el, fetchJSON, badge(), statusBadge(), connectionBadges() – auch für Admin
+  app.js          Fahrgast-Logik: Suche, Beobachten, Pop-ups, Regeln, Alternativen, SSE
+  style.css       gemeinsames Styling (auch Admin)
+  admin.html      Demo-Seite: Verspätungen, Ausfälle, Aufzüge (Skript inline, nutzt shared.js)
 ```
+
+## Wo steht was (Fachlogik)
+
+- **Testdaten:** `pairs` in `data.go`. Je Ortspaar mind. eine barrierefreie und eine
+  nicht barrierefreie Zugvariante; `pair()` ergänzt einen Bus (barrierefrei, +40 %).
+  Via-Orte sind **Stop-IDs** und nur Orte aus `stops` (sonst greifen Aufzugsstörungen nicht).
+  `TestDataConsistency` prüft das.
+- **Takt / IDs:** r1 alle 30 min ab :00, r2/r3 stündlich ab :15/:30, Bus ab :40.
+  ID: `<von>_<nach>_<r1|r2|r3|bus>_<HHMM>`.
+- **Aufzug betroffen:** irgendein Ort aus `Connection.StopIDs()` (Start, Via, Ziel).
+- **Alternativen:** `findAlternatives` – gleiche Strecke, nicht selbst, Abfahrt
+  0–90 min nach Plan, nicht ausgefallen/≤ 5 min verspätet, bei barrierefrei ohne
+  Aufzugsstörung, sortiert nach tatsächlicher Ankunft, max. 2.
+- **Benachrichtigungsregeln:** nur im Frontend, `shouldNotify(previous, next)` und
+  `rememberedState()` in `app.js`. Gemerkt wird `lastNotified` je beobachteter
+  Verbindung. Das Feld `notify` im SSE-Event (Go `shouldNotify`) ist nur die
+  Grundregel aus Sprint 1 und wird vom Frontend nicht mehr verwendet.
+- **Beobachtete Verbindung (localStorage):** API-Objekt der Verbindung plus
+  `accessibleOnly` (Filter beim Beobachten) und `lastNotified`.
+- **Badges:** immer über `connectionBadges()` / `statusBadge()` aus `shared.js`
+  (Symbol `aria-hidden`, Text sichtbar). Keine eigenen Badge-Varianten bauen.
+- **Tabs:** `showTab()` in `app.js`, Zustand im URL-Hash (`#suche`, `#beobachtet`).
 
 ## Konventionen
 
 - Zeiten intern als Minuten seit Mitternacht (`int`), nach außen `"HH:MM"`.
-- Verbindungs-IDs: `<von>_<nach>_r<Variante>_<HHMM>`, z. B. `wien-hbf_linz-hbf_r1_0730`.
-  Tests und README verwenden diese ID, also beim Ändern der Testdaten stabil halten.
+- Verbindungs-IDs, z. B. `wien-hbf_linz-hbf_r1_0730`, `wien-hbf_linz-hbf_bus_0740`.
+  Tests und README verwenden konkrete IDs und Zeiten (v. a. Wien Hbf → Linz Hbf),
+  also beim Ändern der Testdaten Tests und README-Demo mitprüfen.
+- Tests setzen globalen Zustand zurück: `resetDisruptions()`, `resetElevators()`.
 - Fehler der API: HTTP 400 (bzw. 404 beim Aufheben ohne Störung) mit `{"error": "..."}`.
 - SSE: alle Events gehen an alle Clients; das Frontend entscheidet, was es betrifft.
+  Neue Event-Typen: `events.publish("name", payload)` und im Frontend
+  `source.addEventListener("name", …)` in `connectEvents()`.
 - Beobachtete Verbindungen kennt nur der Browser (`localStorage`, Schlüssel
   `pendler-assistent.watched`, Zugriffe in `try/catch`).
 - Frontend baut DOM mit `el(tag, class, text)` und `textContent` (kein `innerHTML`).
 - Commit-Messages auf Deutsch, ein Commit pro Arbeitsschritt.
+
+## Prüfen vor dem Abschluss
+
+1. `gofmt -l .` leer, `go vet ./...`, `go test ./...` grün.
+2. Server starten und Endpunkte mit curl prüfen (inkl. Fehlerfälle, siehe README).
+3. SSE: `curl -N localhost:8080/api/events` offen lassen, Störung/Aufzug auslösen.
+4. Im Browser (Geräteansicht) Demo-Ablauf aus der README durchspielen.
 
 ## Nicht umsetzen (außerhalb des Scopes)
 
