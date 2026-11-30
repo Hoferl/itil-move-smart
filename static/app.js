@@ -125,7 +125,8 @@ function renderCard(conn) {
   const watching = watched.has(conn.id);
   const btn = el("button", "watch-btn" + (watching ? " active" : ""), watching ? "Beobachtung beenden" : "Beobachten");
   btn.type = "button";
-  btn.addEventListener("click", () => toggleWatch(conn));
+  // Merkt sich, ob "Nur barrierefreie Verbindungen" beim Beobachten aktiv war (US06)
+  btn.addEventListener("click", () => toggleWatch(conn, $("accessible").checked));
   card.append(btn);
 
   return card;
@@ -230,9 +231,7 @@ function toggleWatch(conn, accessibleOnly) {
     watched.delete(conn.id);
     showToast("Beobachtung beendet", "info", { autoHide: 2500 });
   } else {
-    const entry = { ...conn, lastNotified: null };
-    if (accessibleOnly !== undefined) entry.accessibleOnly = accessibleOnly;
-    watched.set(conn.id, entry);
+    watched.set(conn.id, { ...conn, accessibleOnly: !!accessibleOnly, lastNotified: null });
     askNotificationPermission();
     showToast(`${conn.from} → ${conn.to} (${conn.departure}) wird beobachtet`, "info", { autoHide: 2500 });
   }
@@ -262,9 +261,14 @@ function isDisturbed(conn) {
 const NO_ALTERNATIVE_TEXT = "Leider keine Alternative innerhalb der nächsten 90 Minuten gefunden.";
 const alternatives = new Map(); // connectionId → Alternativen (nur im Speicher)
 
-/** Braucht eine beobachtete Verbindung eine Alternative? (Ausfall oder Verspätung > 5 min) */
+/**
+ * Braucht eine beobachtete Verbindung eine Alternative? Bei Ausfall oder
+ * Verspätung > 5 min immer; bei Aufzugsstörung nur, wenn sie barrierefrei
+ * beobachtet wird (US06).
+ */
 function needsAlternative(w) {
-  return w.status === "cancel" || (w.status === "delay" && w.delayMinutes > NOTIFY_DELAY_MINUTES);
+  if (w.status === "cancel" || (w.status === "delay" && w.delayMinutes > NOTIFY_DELAY_MINUTES)) return true;
+  return !!w.accessibleOnly && (w.elevatorOutages || []).length > 0;
 }
 
 /** Lädt bis zu 2 Alternativen; barrierefrei, wenn mit Filter beobachtet. */
@@ -335,6 +339,14 @@ async function notifyWithAlternative(w, text, type, tag) {
 /** Karte im Tab "Beobachtet": wie in der Suche, plus Block "Alternative". */
 function renderWatchedCard(w) {
   const card = renderCard(w);
+  if (w.accessibleOnly) {
+    const mark = el("div", "watch-mode");
+    const icon = el("span", "", "♿ ");
+    icon.setAttribute("aria-hidden", "true");
+    mark.append(icon, "Barrierefrei beobachtet");
+    mark.title = "Alternativen werden nur barrierefrei und ohne Aufzugsstörung vorgeschlagen.";
+    card.prepend(mark);
+  }
   if (!needsAlternative(w)) return card;
 
   const box = el("div", "alternatives");
@@ -577,8 +589,13 @@ function handleElevator(ev) {
 
   for (const conn of affectedWatched) {
     const text = `Aufzug in ${ev.stopName} außer Betrieb – betrifft Ihre Verbindung ${conn.from} → ${conn.to} (${conn.departure}).`;
-    showToast(text, "elevator", { view: true });
-    showSystemNotification(text, "elevator-" + conn.id);
+    if (conn.accessibleOnly) {
+      // Barrierefrei beobachtet: Aufzugsstörung zählt als Störung → mit Alternative
+      notifyWithAlternative(conn, text, "elevator", "elevator-" + conn.id);
+    } else {
+      showToast(text, "elevator", { view: true });
+      showSystemNotification(text, "elevator-" + conn.id);
+    }
   }
   refreshAlternatives(); // barrierefreie Alternativen hängen von Aufzügen ab
 }

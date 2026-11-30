@@ -331,3 +331,6 @@ button { font: inherit; cursor: pointer; }
   font-weight: 600;
 }
 .alt-watch:disabled { border-color: var(--border); color: var(--muted); cursor: default; }
+
+/* Markierung "Barrierefrei beobachtet" im Tab "Beobachtet" */
+.watch-mode { margin-bottom: 2px; font-size: .8rem; font-weight: 600; color: var(--ok); }
