@@ -13,23 +13,27 @@
     .pick input { width: 20px; height: 20px; accent-color: var(--primary); }
     .pick .card { flex: 1; }
     .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
-    .actions button { padding: 10px 6px; border-radius: 8px; border: 1px solid var(--border); background: #fff; font-weight: 600; }
-    .actions button:disabled { opacity: .4; cursor: not-allowed; }
-    .actions .delay { border-color: var(--delay); color: var(--delay); }
-    .actions .cancel { border-color: var(--cancel); color: var(--cancel); }
-    .actions .resolve { grid-column: span 2; }
+    .actions.two { grid-template-columns: 1fr 1fr; margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--border); }
+    .panel button:not(.primary) { padding: 10px 6px; border-radius: 8px; border: 1px solid var(--border); background: #fff; font-weight: 600; }
+    .panel button:disabled { opacity: .4; cursor: not-allowed; }
+    .panel button.delay { border-color: var(--delay); color: var(--delay); }
+    .panel button.danger { border-color: var(--cancel); background: var(--cancel); color: #fff; }
+    .custom-delay { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+    .custom-delay label { white-space: nowrap; }
+    .custom-delay input { flex: 1; min-width: 0; padding: 9px 10px; font: inherit; border: 1px solid var(--border); border-radius: 8px; }
+    .custom-delay button { width: 80px; }
     .status-line { min-height: 1.4em; margin: 10px 4px 0; font-size: .9rem; color: var(--muted); }
     .status-line.error { color: var(--cancel); }
     .active-item { display: flex; align-items: center; gap: 10px; }
-    .active-item .info { flex: 1; }
+    .active-item .info { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
     .active-item button { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: #fff; }
     .elevator-list { display: grid; gap: 4px; padding: 6px 14px; }
     .elevator-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
     .elevator-row:last-child { border-bottom: 0; }
     .elevator-row .info { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-    .elevator-row button { min-width: 96px; padding: 8px 10px; border-radius: 8px; font-weight: 600; background: #fff; }
-    .elevator-row .break { border: 1px solid var(--delay); color: var(--delay); }
-    .elevator-row .fix { border: 1px solid var(--ok); color: var(--ok); }
+    .panel .elevator-row button { min-width: 96px; padding: 8px 10px; border-radius: 8px; font-weight: 600; background: #fff; }
+    .panel .elevator-row .break { border: 1px solid var(--delay); color: var(--delay); }
+    .panel .elevator-row .fix { border: 1px solid var(--ok); color: var(--ok); }
   </style>
 </head>
 <body>
@@ -57,11 +61,18 @@
     <section class="panel" style="margin-top:12px">
       <div id="selected" class="empty-hint">Keine Verbindung ausgewählt.</div>
       <div class="actions">
-        <button type="button" class="delay" data-delay="5" disabled>+5 min</button>
-        <button type="button" class="delay" data-delay="10" disabled>+10 min</button>
-        <button type="button" class="delay" data-delay="20" disabled>+20 min</button>
-        <button type="button" class="cancel" id="cancel" disabled>Ausfall</button>
-        <button type="button" class="resolve" id="resolve" disabled>Störung aufheben</button>
+        <button type="button" class="delay needs-selection" data-delay="5" disabled>+5 min</button>
+        <button type="button" class="delay needs-selection" data-delay="10" disabled>+10 min</button>
+        <button type="button" class="delay needs-selection" data-delay="20" disabled>+20 min</button>
+      </div>
+      <form id="custom-delay" class="custom-delay" novalidate>
+        <label for="delay-input">Verspätung (min)</label>
+        <input id="delay-input" type="number" min="1" max="999" value="15" required>
+        <button type="submit" class="delay needs-selection" disabled>Setzen</button>
+      </form>
+      <div class="actions two">
+        <button type="button" class="danger needs-selection" id="cancel" disabled>✖ Ausfall</button>
+        <button type="button" class="resolve needs-selection" id="resolve" disabled>Störung aufheben</button>
       </div>
       <p id="status" class="status-line"></p>
     </section>
@@ -87,10 +98,9 @@
       $("status").classList.toggle("error", !!isError);
     }
 
-    function statusText(type, delay) {
-      if (type === "cancel") return "Fällt aus";
-      if (type === "delay") return `+${delay} min`;
-      return "";
+    /** "Wien Hbf → Linz Hbf 07:30" */
+    function label(c) {
+      return `${c.from} → ${c.to} ${c.departure}`;
     }
 
     function setSelected(conn) {
@@ -98,7 +108,7 @@
       $("selected").textContent = conn
         ? `Ausgewählt: ${conn.from} → ${conn.to}, ${conn.departure} → ${conn.arrival}`
         : "Keine Verbindung ausgewählt.";
-      document.querySelectorAll(".actions button").forEach((b) => (b.disabled = !conn));
+      document.querySelectorAll(".needs-selection").forEach((b) => (b.disabled = !conn));
     }
 
     // Orte in die Auswahllisten laden
@@ -134,10 +144,10 @@
           radio.checked = c.id === selectedId;
           radio.addEventListener("change", () => setSelected(c));
           const card = el("div", "card " + c.status);
-          const top = el("div", "card-top");
-          top.append(el("span", "times", `${c.departure} → ${c.arrival}`));
-          if (c.status !== "ok") top.append(el("span", "badge " + c.status, statusText(c.status, c.delayMinutes)));
-          card.append(top, el("div", "details", c.via.length ? "über " + c.via.join(", ") : "direkt"));
+          card.append(el("div", "times", `${c.departure} → ${c.arrival}`));
+          const badges = connectionBadges(c);
+          if (badges) card.append(badges);
+          card.append(el("div", "details", c.via.length ? "über " + c.via.join(", ") : "direkt"));
           label.append(radio, card);
           return label;
         }));
@@ -158,8 +168,7 @@
       box.replaceChildren(...list.map((d) => {
         const card = el("div", "card active-item " + d.type);
         const info = el("div", "info");
-        info.append(el("div", "", `${d.from} → ${d.to}, ${d.departure}`));
-        info.append(el("span", "badge " + d.type, statusText(d.type, d.delayMinutes)));
+        info.append(el("div", "", label(d)), statusBadge(d.type, d.delayMinutes));
         const btn = el("button", "", "Aufheben");
         btn.type = "button";
         btn.addEventListener("click", () => resolve(d.connectionId));
@@ -215,8 +224,9 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
-        showStatus(`Gesendet: ${ev.from} → ${ev.to} (${ev.departure}) ${statusText(ev.type, ev.delayMinutes)}`
-          + (ev.notify ? "" : " – unter der Schwelle, keine Benachrichtigung"));
+        showStatus(ev.type === "cancel"
+          ? `Ausfall für ${label(ev)} gesetzt`
+          : `Verspätung +${ev.delayMinutes} min für ${label(ev)} gesetzt`);
       } catch (err) {
         showStatus("Fehler: " + err.message, true);
       }
@@ -226,7 +236,7 @@
     async function resolve(connectionId) {
       try {
         const ev = await fetchJSON("/admin/disruption/" + encodeURIComponent(connectionId), { method: "DELETE" });
-        showStatus(`Aufgehoben: ${ev.from} → ${ev.to} (${ev.departure})`);
+        showStatus(`Störung für ${label(ev)} aufgehoben`);
       } catch (err) {
         showStatus("Fehler: " + err.message, true);
       }
@@ -241,6 +251,15 @@
       document.querySelectorAll("button[data-delay]").forEach((b) =>
         b.addEventListener("click", () =>
           trigger({ connectionId: selectedId, type: "delay", delayMinutes: Number(b.dataset.delay) })));
+      $("custom-delay").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const minutes = Number($("delay-input").value);
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 999) {
+          showStatus("Bitte eine Verspätung zwischen 1 und 999 Minuten eingeben.", true);
+          return;
+        }
+        trigger({ connectionId: selectedId, type: "delay", delayMinutes: minutes });
+      });
       $("cancel").addEventListener("click", () => trigger({ connectionId: selectedId, type: "cancel" }));
       $("resolve").addEventListener("click", () => resolve(selectedId));
 

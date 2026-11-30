@@ -298,10 +298,59 @@ function askNotificationPermission() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Benachrichtigungsregeln für Verspätungen und Ausfälle (an einer Stelle)
+//
+// Pro beobachteter Verbindung merkt sich das Frontend den zuletzt gemeldeten
+// Zustand (watched-Eintrag: lastNotified = {status, delayMinutes} oder null).
+//   nichts/ok        → Verspätung ≤ 5 min   : nein (nur Badge)
+//   nichts/ok        → Verspätung > 5 min   : ja
+//   Verspätung X     → mind. X + 5 min      : ja ("erhöht sich auf …")
+//   Verspätung X     → weniger/gleich       : nein
+//   nicht Ausfall    → Ausfall              : ja, immer (rotes Pop-up)
+//   Ausfall          → erneut Ausfall       : nein
+//   beliebig         → aufgehoben           : nein, nur Toast "Störung aufgehoben"
+// ---------------------------------------------------------------------------
+
+const NOTIFY_DELAY_MINUTES = 5;  // Verspätungen darüber werden gemeldet
+const ESCALATION_MINUTES = 5;    // um so viel muss eine gemeldete Verspätung steigen
+
+/** Schwere eines Zustands: 0 = nicht meldenswert, sonst Minuten, Ausfall = ∞. */
+function severity(state) {
+  if (!state) return 0;
+  if (state.status === "cancel") return Infinity;
+  if (state.status === "delay" && state.delayMinutes > NOTIFY_DELAY_MINUTES) return state.delayMinutes;
+  return 0;
+}
+
+/** Soll für den neuen Zustand next benachrichtigt werden (previous = zuletzt gemeldet)? */
+function shouldNotify(previous, next) {
+  if (next.status === "cancel") return !previous || previous.status !== "cancel";
+  if (severity(next) === 0) return false;                       // ok oder ≤ 5 min
+  if (severity(previous) === 0) return true;                    // erste meldenswerte Verspätung
+  if (previous.status === "cancel") return false;               // Ausfall → Verspätung ist besser
+  return next.delayMinutes >= previous.delayMinutes + ESCALATION_MINUTES;
+}
+
+/**
+ * Neuer gemerkter Zustand nach einem Event: nach einer Meldung der neue
+ * Zustand; nach "aufgehoben" nichts (eine neue Störung meldet sich wieder).
+ * Wird die Lage ohne Meldung besser, merken wir uns die bessere Lage, damit
+ * eine erneute Verschlechterung wieder gemeldet wird.
+ */
+function rememberedState(previous, next, notified) {
+  if (next.status === "ok") return null;
+  if (notified) return next;
+  if (severity(next) < severity(previous)) return severity(next) > 0 ? next : null;
+  return previous;
+}
+
 /** Text der Benachrichtigung für ein Störungs-Event. */
-function notificationText(ev) {
+function notificationText(ev, previous) {
   const conn = `Ihre Verbindung ${ev.from} → ${ev.to} (${ev.departure})`;
-  return ev.type === "cancel" ? `${conn} fällt aus.` : `${conn} hat +${ev.delayMinutes} min Verspätung.`;
+  if (ev.type === "cancel") return `${conn} fällt aus.`;
+  if (previous && previous.status === "delay") return `Verspätung erhöht sich: ${conn} hat jetzt +${ev.delayMinutes} min.`;
+  return `${conn} hat +${ev.delayMinutes} min Verspätung.`;
 }
 
 /**
@@ -358,9 +407,8 @@ function showSystemNotification(text, tag) {
 
 /**
  * Verarbeitet ein Störungs-Event: Status in Ergebnisliste und bei den
- * beobachteten Verbindungen aktualisieren und – nur wenn die Verbindung
- * beobachtet wird und der Server notify=true meldet (Ausfall oder
- * Verspätung > 5 min) – benachrichtigen.
+ * beobachteten Verbindungen aktualisieren. Ob benachrichtigt wird,
+ * entscheiden die Regeln oben (shouldNotify) – nicht das Feld notify des Servers.
  */
 function handleDisruption(ev) {
   const status = ev.type === "resolved" ? "ok" : ev.type;
@@ -375,13 +423,21 @@ function handleDisruption(ev) {
 
   const w = watched.get(ev.connectionId);
   if (w) {
+    const wasDisturbed = w.status !== "ok";
+    const previous = w.lastNotified || null;
+    const next = { status, delayMinutes: delay };
+    const notify = shouldNotify(previous, next);
     w.status = status;
     w.delayMinutes = delay;
+    w.lastNotified = rememberedState(previous, next, notify);
     saveWatched();
-    if (ev.notify) {
-      const text = notificationText(ev);
+
+    if (notify) {
+      const text = notificationText(ev, previous);
       showToast(text, ev.type, { view: true });
       showSystemNotification(text, ev.connectionId);
+    } else if (status === "ok" && wasDisturbed) {
+      showToast(`Störung aufgehoben: ${w.from} → ${w.to} (${w.departure})`, "ok", { autoHide: 4000 });
     }
   }
   renderAll();
