@@ -5,15 +5,7 @@
 // Hilfsfunktionen
 // ---------------------------------------------------------------------------
 
-const $ = (id) => document.getElementById(id);
-
-/** Erzeugt ein Element mit optionaler CSS-Klasse und Text. */
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
+// $, el, fetchJSON und die Badge-Funktionen stehen in shared.js.
 
 /** Aktuelle Uhrzeit als "HH:MM". */
 function nowHHMM() {
@@ -26,14 +18,6 @@ function formatDuration(min) {
   const h = Math.floor(min / 60);
   const m = min % 60;
   return h > 0 ? `${h} h ${String(m).padStart(2, "0")} min` : `${m} min`;
-}
-
-/** Holt JSON; wirft bei HTTP-Fehlern einen Error mit der Server-Meldung. */
-async function fetchJSON(url, options) {
-  const res = await fetch(url, options);
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
-  return data;
 }
 
 // ---------------------------------------------------------------------------
@@ -123,22 +107,14 @@ function markValid(input, hint, valid) {
 // Ergebnis-Karten
 // ---------------------------------------------------------------------------
 
-/** Text für den Störungshinweis, oder "" wenn alles ok ist. */
-function statusText(conn) {
-  if (conn.status === "cancel") return "Fällt aus";
-  if (conn.status === "delay") return `+${conn.delayMinutes} min`;
-  return "";
-}
-
 /** Baut eine Karte für eine Verbindung. */
 function renderCard(conn) {
   const card = el("article", "card " + conn.status);
   card.dataset.id = conn.id;
 
-  const top = el("div", "card-top");
-  top.append(el("span", "times", `${conn.departure} → ${conn.arrival}`));
-  if (conn.status !== "ok") top.append(el("span", "badge " + conn.status, statusText(conn)));
-  card.append(top);
+  card.append(el("div", "times", `${conn.departure} → ${conn.arrival}`));
+  const badges = connectionBadges(conn);
+  if (badges) card.append(badges);
 
   card.append(el("div", "route", `${conn.from} → ${conn.to}`));
 
@@ -195,12 +171,15 @@ async function search(event) {
     time: $("time").value,
     mode: document.querySelector('input[name="mode"]:checked').value,
   });
+  if ($("accessible").checked) params.set("accessible", "true");
 
   try {
     lastResults = await fetchJSON("/api/connections?" + params);
     renderResults();
     showMessage(lastResults.length === 0
-      ? "Keine Verbindungen zu dieser Zeit gefunden. Bitte eine andere Uhrzeit versuchen."
+      ? ($("accessible").checked
+        ? "Keine barrierefreien Verbindungen zu dieser Zeit gefunden. Bitte eine andere Uhrzeit versuchen."
+        : "Keine Verbindungen zu dieser Zeit gefunden. Bitte eine andere Uhrzeit versuchen.")
       : "");
   } catch (err) {
     lastResults = [];

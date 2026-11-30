@@ -46,7 +46,7 @@ func TestSearchStops(t *testing.T) {
 }
 
 func TestSearchDeparture(t *testing.T) {
-	res, err := searchConnections("wien-hbf", "linz-hbf", "07:10", "departure")
+	res, err := searchConnections("wien-hbf", "linz-hbf", "07:10", "departure", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,14 +69,14 @@ func TestSearchDeparture(t *testing.T) {
 		t.Errorf("erste Abfahrt = %s, want 07:15", got)
 	}
 	// Abfahrt genau zur gesuchten Zeit zählt mit ("ab").
-	res, _ = searchConnections("wien-hbf", "linz-hbf", "07:30", "departure")
+	res, _ = searchConnections("wien-hbf", "linz-hbf", "07:30", "departure", false)
 	if formatTime(res[0].Departure) != "07:30" {
 		t.Errorf("Abfahrt genau um 07:30 fehlt")
 	}
 }
 
 func TestSearchDepartureEndOfDay(t *testing.T) {
-	res, err := searchConnections("wien-hbf", "linz-hbf", "23:30", "departure")
+	res, err := searchConnections("wien-hbf", "linz-hbf", "23:30", "departure", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestSearchDepartureEndOfDay(t *testing.T) {
 
 func TestSearchArrival(t *testing.T) {
 	const limit = 9 * 60 // 09:00
-	res, err := searchConnections("linz-hbf", "wien-hbf", "09:00", "arrival")
+	res, err := searchConnections("linz-hbf", "wien-hbf", "09:00", "arrival", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestSearchArrival(t *testing.T) {
 }
 
 func TestSearchArrivalEarlyMorning(t *testing.T) {
-	res, err := searchConnections("wien-hbf", "linz-hbf", "05:30", "arrival")
+	res, err := searchConnections("wien-hbf", "linz-hbf", "05:30", "arrival", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestSearchErrors(t *testing.T) {
 		{"Modus fehlt", "wien-hbf", "linz-hbf", "08:00", ""},
 	}
 	for _, tt := range tests {
-		if _, err := searchConnections(tt.from, tt.to, tt.time, tt.mode); err == nil {
+		if _, err := searchConnections(tt.from, tt.to, tt.time, tt.mode, false); err == nil {
 			t.Errorf("%s: Fehler erwartet", tt.name)
 		}
 	}
@@ -189,7 +189,7 @@ func TestDataConsistency(t *testing.T) {
 			if a.ID == b.ID {
 				continue
 			}
-			res, _ := searchConnections(a.ID, b.ID, "05:00", "departure")
+			res, _ := searchConnections(a.ID, b.ID, "05:00", "departure", false)
 			if len(res) == 0 {
 				t.Errorf("keine Verbindung %s → %s", a.ID, b.ID)
 			}
@@ -241,5 +241,66 @@ func TestDataConsistency(t *testing.T) {
 	bus := connectionsByID["wien-hbf_linz-hbf_bus_0740"]
 	if bus.Mode != modeBus || bus.Duration() <= 75 {
 		t.Errorf("Bus Wien → Linz: %+v", bus)
+	}
+}
+
+func TestSearchAccessible(t *testing.T) {
+	all, _ := searchConnections("wien-hbf", "linz-hbf", "07:00", "departure", false)
+	acc, err := searchConnections("wien-hbf", "linz-hbf", "07:00", "departure", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(acc) != maxResults {
+		t.Fatalf("barrierefrei: %d Ergebnisse, want %d", len(acc), maxResults)
+	}
+	hasBus := false
+	for i, c := range acc {
+		if !c.Accessible {
+			t.Errorf("%s ist nicht barrierefrei", c.ID)
+		}
+		if i > 0 && c.Departure < acc[i-1].Departure {
+			t.Errorf("nicht aufsteigend sortiert")
+		}
+		hasBus = hasBus || c.Mode == modeBus
+	}
+	if !hasBus {
+		t.Errorf("Bus fehlt in barrierefreien Ergebnissen")
+	}
+	// Ohne Filter ist auch eine nicht barrierefreie dabei (r3 07:30 über St. Pölten).
+	foundNotAccessible := false
+	for _, c := range all {
+		foundNotAccessible = foundNotAccessible || !c.Accessible
+	}
+	if !foundNotAccessible {
+		t.Errorf("ohne Filter keine nicht barrierefreie Verbindung: %v", all)
+	}
+	// Ankunft-Modus mit Filter
+	arr, _ := searchConnections("linz-hbf", "wien-hbf", "12:00", "arrival", true)
+	for _, c := range arr {
+		if !c.Accessible || c.Arrival > 12*60 {
+			t.Errorf("Ankunft-Filter: %+v", c)
+		}
+	}
+	if len(arr) != maxResults {
+		t.Errorf("Ankunft-Filter: %d Ergebnisse", len(arr))
+	}
+
+	// Parameter über die API
+	if _, err := parseAccessible("ja"); err == nil {
+		t.Errorf("accessible=ja: Fehler erwartet")
+	}
+	srv := httptest.NewServer(newMux())
+	defer srv.Close()
+	resp, _ := http.Get(srv.URL + "/api/connections?from=wien-hbf&to=linz-hbf&time=07:00&mode=departure&accessible=true")
+	var list []connectionJSON
+	json.NewDecoder(resp.Body).Decode(&list)
+	resp.Body.Close()
+	if len(list) != maxResults || !list[0].Accessible || list[0].Mode == "" || len(list[0].StopIDs) < 2 {
+		t.Errorf("API-Antwort: %+v", list)
+	}
+	resp, _ = http.Get(srv.URL + "/api/connections?from=wien-hbf&to=linz-hbf&time=07:00&mode=departure&accessible=ja")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("accessible=ja: status %d, want 400", resp.StatusCode)
 	}
 }

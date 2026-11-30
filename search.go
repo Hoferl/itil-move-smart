@@ -41,12 +41,24 @@ func parseTime(s string) (int, error) {
 	return t.Hour()*60 + t.Minute(), nil
 }
 
+// parseAccessible liest den optionalen Parameter accessible ("", "true", "false").
+func parseAccessible(s string) (bool, error) {
+	switch s {
+	case "", "false":
+		return false, nil
+	case "true":
+		return true, nil
+	}
+	return false, errors.New("accessible muss true oder false sein")
+}
+
 // searchConnections sucht Verbindungen von from nach to.
 //   - mode "departure": die nächsten 5 mit Abfahrt ab timeStr
 //   - mode "arrival":   die letzten 5 mit Ankunft bis timeStr
+//   - accessibleOnly:   nur barrierefreie Verbindungen
 //
 // Das Ergebnis ist immer aufsteigend nach Abfahrt sortiert.
-func searchConnections(from, to, timeStr, mode string) ([]Connection, error) {
+func searchConnections(from, to, timeStr, mode string, accessibleOnly bool) ([]Connection, error) {
 	if _, ok := stopsByID[from]; !ok {
 		return nil, errors.New("unbekannter Startort")
 	}
@@ -63,7 +75,7 @@ func searchConnections(from, to, timeStr, mode string) ([]Connection, error) {
 
 	var matches []Connection // connections ist bereits nach Abfahrt sortiert
 	for _, c := range connections {
-		if c.From == from && c.To == to {
+		if c.From == from && c.To == to && (c.Accessible || !accessibleOnly) {
 			matches = append(matches, c)
 		}
 	}
@@ -104,6 +116,9 @@ type connectionJSON struct {
 	Via          []string `json:"via"`
 	Status       string   `json:"status"` // "ok", "delay" oder "cancel"
 	DelayMinutes int      `json:"delayMinutes"`
+	Accessible   bool     `json:"accessible"`
+	Mode         string   `json:"mode"`    // "Zug" oder "Bus"
+	StopIDs      []string `json:"stopIds"` // Start, Via, Ziel
 }
 
 func toJSON(c Connection) connectionJSON {
@@ -119,6 +134,9 @@ func toJSON(c Connection) connectionJSON {
 		Via:          stopNames(c.Via), // API zeigt weiterhin Namen
 		Status:       status,
 		DelayMinutes: delay,
+		Accessible:   c.Accessible,
+		Mode:         c.Mode,
+		StopIDs:      c.StopIDs(),
 	}
 }
 
@@ -127,19 +145,28 @@ func handleStops(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, searchStops(r.URL.Query().Get("q")))
 }
 
-// GET /api/connections?from=<id>&to=<id>&time=HH:MM&mode=departure|arrival
+// GET /api/connections?from=<id>&to=<id>&time=HH:MM&mode=departure|arrival[&accessible=true]
 func handleConnections(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	found, err := searchConnections(q.Get("from"), q.Get("to"), q.Get("time"), q.Get("mode"))
+	accessible, err := parseAccessible(q.Get("accessible"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	result := make([]connectionJSON, 0, len(found))
-	for _, c := range found {
+	found, err := searchConnections(q.Get("from"), q.Get("to"), q.Get("time"), q.Get("mode"), accessible)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, toJSONList(found))
+}
+
+func toJSONList(list []Connection) []connectionJSON {
+	result := make([]connectionJSON, 0, len(list))
+	for _, c := range list {
 		result = append(result, toJSON(c))
 	}
-	writeJSON(w, http.StatusOK, result)
+	return result
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

@@ -196,22 +196,39 @@ button { font: inherit; cursor: pointer; }
 .card.cancel { border-left-color: var(--cancel); }
 .card.cancel .times { text-decoration: line-through; color: var(--muted); }
 
-.card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .times { font-size: 1.45rem; font-weight: 700; letter-spacing: .5px; }
 .route { font-size: .85rem; color: var(--muted); }
 .details { font-size: .9rem; color: var(--muted); margin-top: 2px; }
 
+/* Badges: einheitlich Symbol + Text (shared.js: badge()) */
+.badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
 .badge {
-  display: inline-block;
-  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
   border-radius: 999px;
   font-size: .8rem;
   font-weight: 700;
+  line-height: 1.5;
   color: #fff;
-  white-space: nowrap;
 }
-.badge.delay { background: var(--delay); }
+.badge.delay, .badge.elevator { background: var(--delay); }
 .badge.cancel { background: var(--cancel); }
+.badge.accessible, .badge.ok { background: var(--ok); }
+.badge.bus { background: #e6e9ee; color: var(--text); }
+
+/* Checkbox "Nur barrierefreie Verbindungen" (ganzer Text ist klickbar) */
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 1rem;
+  color: var(--text);
+  cursor: pointer;
+}
+.check input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary); }
 
 /* Beobachten */
 .watch-btn {
