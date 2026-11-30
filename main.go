@@ -29,6 +29,7 @@ func newMux() *http.ServeMux {
 	// Suche (User Story 1)
 	mux.HandleFunc("GET /api/stops", handleStops)
 	mux.HandleFunc("GET /api/connections", handleConnections)
+	mux.HandleFunc("GET /api/alternatives", handleAlternatives)
 
 	// Störungen und Live-Events (User Story 2)
 	mux.HandleFunc("GET /api/events", handleEvents)
