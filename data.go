@@ -14,13 +14,15 @@ type Stop struct {
 // Connection ist eine einzelne Fahrt von From nach To.
 // Zeiten sind Minuten seit Mitternacht (Werte > 1440 = nach Mitternacht).
 type Connection struct {
-	ID        string
-	From      string   // Stop-ID
-	To        string   // Stop-ID
-	Departure int      // Minuten seit Mitternacht
-	Arrival   int      // Minuten seit Mitternacht
-	Transfers int      // Anzahl Umstiege
-	Via       []string // Namen der Umstiegsorte, darf leer sein
+	ID         string
+	From       string   // Stop-ID
+	To         string   // Stop-ID
+	Departure  int      // Minuten seit Mitternacht
+	Arrival    int      // Minuten seit Mitternacht
+	Transfers  int      // Anzahl Umstiege
+	Via        []string // Stop-IDs der Umstiegsorte, darf leer sein
+	Accessible bool     // barrierefrei
+	Mode       string   // Verkehrsmittel: "Zug" oder "Bus"
 }
 
 // Duration liefert die Fahrzeit in Minuten.
@@ -36,10 +38,40 @@ type Disruption struct {
 // routeVariant beschreibt eine Art, von A nach B zu kommen. Aus jeder
 // Variante werden beim Start die einzelnen Abfahrten generiert.
 type routeVariant struct {
-	From, To  string
-	Minutes   int
-	Transfers int
-	Via       []string
+	Minutes    int      // Fahrzeit
+	Via        []string // Stop-IDs der Umstiegsorte; Umstiege = len(Via)
+	Accessible bool     // barrierefrei
+	Mode       string   // "Zug" oder "Bus"
+}
+
+// routePair sind alle Varianten zwischen zwei Orten (eine Richtung; die
+// Gegenrichtung wird automatisch erzeugt).
+type routePair struct {
+	From, To string
+	Variants []routeVariant
+}
+
+// Verkehrsmittel
+const (
+	modeTrain = "Zug"
+	modeBus   = "Bus"
+)
+
+// train ist eine Kurzschreibweise für eine Zugvariante.
+func train(minutes int, accessible bool, via ...string) routeVariant {
+	return routeVariant{Minutes: minutes, Via: via, Accessible: accessible, Mode: modeTrain}
+}
+
+// pair legt ein Ortspaar an und ergänzt automatisch eine Bus-Variante:
+// direkt, barrierefrei (Niederflur), ca. 40 % langsamer als der schnellste Zug.
+func pair(from, to string, trains ...routeVariant) routePair {
+	fastest := trains[0].Minutes
+	for _, t := range trains {
+		fastest = min(fastest, t.Minutes)
+	}
+	busMinutes := (fastest*14/10 + 4) / 5 * 5 // +40 %, auf 5 min aufgerundet
+	bus := routeVariant{Minutes: busMinutes, Accessible: true, Mode: modeBus}
+	return routePair{From: from, To: to, Variants: append(trains, bus)}
 }
 
 // stops sind die Orte des Prototyps (Ostösterreich).
@@ -53,37 +85,38 @@ var stops = []Stop{
 	{"linz-hbf", "Linz Hbf"},
 }
 
-// variants: pro Ortspaar 2–3 Varianten. Hier steht nur eine Richtung,
-// die Gegenrichtung wird automatisch erzeugt (Via in umgekehrter Reihenfolge).
-// Die erste Variante je Paar fährt alle 30 min, alle weiteren alle 60 min.
-var variants = [][]routeVariant{
+// pairs: je Ortspaar 2–3 Zugvarianten (mind. eine barrierefrei, mind. eine
+// nicht barrierefrei) plus automatisch eine Bus-Variante.
+// Erste Zugvariante: alle 30 min ab :00; weitere stündlich ab :15 bzw. :30;
+// Bus stündlich ab :40.
+var pairs = []routePair{
 	// Wien Hbf
-	{{"wien-hbf", "wien-meidling", 5, 0, nil}, {"wien-hbf", "wien-meidling", 14, 1, []string{"Matzleinsdorfer Platz"}}},
-	{{"wien-hbf", "moedling", 14, 0, nil}, {"wien-hbf", "moedling", 22, 1, []string{"Wien Meidling"}}},
-	{{"wien-hbf", "baden", 22, 0, nil}, {"wien-hbf", "baden", 31, 1, []string{"Mödling"}}},
-	{{"wien-hbf", "wiener-neustadt-hbf", 30, 0, nil}, {"wien-hbf", "wiener-neustadt-hbf", 45, 1, []string{"Baden"}}},
-	{{"wien-hbf", "st-poelten-hbf", 26, 0, nil}, {"wien-hbf", "st-poelten-hbf", 42, 1, []string{"Wien Meidling"}}},
-	{{"wien-hbf", "linz-hbf", 75, 0, nil}, {"wien-hbf", "linz-hbf", 98, 1, []string{"St. Pölten Hbf"}}, {"wien-hbf", "linz-hbf", 120, 2, []string{"Wien Meidling", "Amstetten"}}},
+	pair("wien-hbf", "wien-meidling", train(5, true), train(8, false)),
+	pair("wien-hbf", "moedling", train(14, true), train(22, false, "wien-meidling")),
+	pair("wien-hbf", "baden", train(22, true), train(31, false, "moedling")),
+	pair("wien-hbf", "wiener-neustadt-hbf", train(30, true), train(45, false, "baden")),
+	pair("wien-hbf", "st-poelten-hbf", train(26, true), train(42, false, "wien-meidling")),
+	pair("wien-hbf", "linz-hbf", train(75, true), train(85, true, "wien-meidling"), train(98, false, "st-poelten-hbf")),
 	// Wien Meidling
-	{{"wien-meidling", "moedling", 9, 0, nil}, {"wien-meidling", "moedling", 17, 1, []string{"Liesing"}}},
-	{{"wien-meidling", "baden", 17, 0, nil}, {"wien-meidling", "baden", 26, 1, []string{"Mödling"}}},
-	{{"wien-meidling", "wiener-neustadt-hbf", 26, 0, nil}, {"wien-meidling", "wiener-neustadt-hbf", 38, 1, []string{"Baden"}}},
-	{{"wien-meidling", "st-poelten-hbf", 24, 0, nil}, {"wien-meidling", "st-poelten-hbf", 55, 1, []string{"Wien Hütteldorf"}}},
-	{{"wien-meidling", "linz-hbf", 72, 0, nil}, {"wien-meidling", "linz-hbf", 95, 1, []string{"St. Pölten Hbf"}}},
+	pair("wien-meidling", "moedling", train(9, true), train(15, false)),
+	pair("wien-meidling", "baden", train(17, true), train(26, false, "moedling")),
+	pair("wien-meidling", "wiener-neustadt-hbf", train(26, true), train(38, false, "baden")),
+	pair("wien-meidling", "st-poelten-hbf", train(24, true), train(40, false, "wien-hbf")),
+	pair("wien-meidling", "linz-hbf", train(72, true), train(95, false, "st-poelten-hbf")),
 	// Mödling
-	{{"moedling", "baden", 8, 0, nil}, {"moedling", "baden", 18, 1, []string{"Guntramsdorf"}}},
-	{{"moedling", "wiener-neustadt-hbf", 18, 0, nil}, {"moedling", "wiener-neustadt-hbf", 30, 1, []string{"Baden"}}},
-	{{"moedling", "st-poelten-hbf", 45, 1, []string{"Wien Meidling"}}, {"moedling", "st-poelten-hbf", 68, 2, []string{"Wien Meidling", "Wien Hütteldorf"}}},
-	{{"moedling", "linz-hbf", 92, 1, []string{"Wien Meidling"}}, {"moedling", "linz-hbf", 115, 2, []string{"Wien Meidling", "St. Pölten Hbf"}}},
+	pair("moedling", "baden", train(8, false), train(12, true)),
+	pair("moedling", "wiener-neustadt-hbf", train(18, true), train(30, false, "baden")),
+	pair("moedling", "st-poelten-hbf", train(45, true, "wien-meidling"), train(58, false, "wien-hbf")),
+	pair("moedling", "linz-hbf", train(92, true, "wien-meidling"), train(115, false, "wien-meidling", "st-poelten-hbf")),
 	// Baden
-	{{"baden", "wiener-neustadt-hbf", 12, 0, nil}, {"baden", "wiener-neustadt-hbf", 20, 1, []string{"Bad Vöslau"}}},
-	{{"baden", "st-poelten-hbf", 55, 1, []string{"Wien Meidling"}}, {"baden", "st-poelten-hbf", 85, 2, []string{"Mödling", "Wien Meidling"}}},
-	{{"baden", "linz-hbf", 100, 1, []string{"Wien Meidling"}}, {"baden", "linz-hbf", 125, 2, []string{"Wien Meidling", "St. Pölten Hbf"}}},
+	pair("baden", "wiener-neustadt-hbf", train(12, true), train(20, false)),
+	pair("baden", "st-poelten-hbf", train(55, true, "wien-meidling"), train(85, false, "moedling", "wien-meidling")),
+	pair("baden", "linz-hbf", train(100, true, "wien-meidling"), train(125, false, "wien-meidling", "st-poelten-hbf")),
 	// Wiener Neustadt
-	{{"wiener-neustadt-hbf", "st-poelten-hbf", 60, 1, []string{"Wien Meidling"}}, {"wiener-neustadt-hbf", "st-poelten-hbf", 90, 2, []string{"Baden", "Wien Meidling"}}},
-	{{"wiener-neustadt-hbf", "linz-hbf", 105, 1, []string{"Wien Meidling"}}, {"wiener-neustadt-hbf", "linz-hbf", 130, 2, []string{"Wien Meidling", "St. Pölten Hbf"}}},
+	pair("wiener-neustadt-hbf", "st-poelten-hbf", train(60, true, "wien-meidling"), train(90, false, "baden", "wien-meidling")),
+	pair("wiener-neustadt-hbf", "linz-hbf", train(105, true, "wien-meidling"), train(130, false, "wien-meidling", "st-poelten-hbf")),
 	// St. Pölten
-	{{"st-poelten-hbf", "linz-hbf", 48, 0, nil}, {"st-poelten-hbf", "linz-hbf", 70, 0, nil}, {"st-poelten-hbf", "linz-hbf", 85, 1, []string{"Amstetten"}}},
+	pair("st-poelten-hbf", "linz-hbf", train(48, true), train(70, false)),
 }
 
 // Fahrplan-Rahmen für die generierten Abfahrten.
@@ -103,7 +136,7 @@ func init() {
 	for _, s := range stops {
 		stopsByID[s.ID] = s
 	}
-	connections = generateConnections(variants)
+	connections = generateConnections(pairs)
 	for _, c := range connections {
 		connectionsByID[c.ID] = c
 	}
@@ -111,27 +144,39 @@ func init() {
 
 // generateConnections erzeugt aus den Varianten (beide Richtungen) alle
 // Abfahrten eines Tages, sortiert nach Abfahrtszeit.
-func generateConnections(pairs [][]routeVariant) []Connection {
+func generateConnections(pairs []routePair) []Connection {
 	var result []Connection
-	for _, pair := range pairs {
-		for i, v := range pair {
-			back := routeVariant{From: v.To, To: v.From, Minutes: v.Minutes, Transfers: v.Transfers, Via: slices.Clone(v.Via)}
-			slices.Reverse(back.Via)
-
-			interval, offset := 60, 15*i // Variante 1: alle 30 min ab :00, sonst stündlich ab :15 / :30
-			if i == 0 {
+	for _, p := range pairs {
+		for i, v := range p.Variants {
+			// Name in der ID sowie Takt: r1 alle 30 min ab :00, r2/r3 stündlich
+			// ab :15/:30, Bus stündlich ab :40.
+			name, interval, offset := fmt.Sprintf("r%d", i+1), 60, 15*i
+			switch {
+			case v.Mode == modeBus:
+				name, offset = "bus", 40
+			case i == 0:
 				interval, offset = 30, 0
 			}
-			for _, rv := range []routeVariant{v, back} {
+
+			back := slices.Clone(v.Via)
+			slices.Reverse(back)
+			directions := []struct {
+				from, to string
+				via      []string
+			}{{p.From, p.To, v.Via}, {p.To, p.From, back}}
+
+			for _, d := range directions {
 				for dep := firstDeparture + offset; dep <= lastDeparture; dep += interval {
 					result = append(result, Connection{
-						ID:        fmt.Sprintf("%s_%s_r%d_%s", rv.From, rv.To, i+1, compactTime(dep)),
-						From:      rv.From,
-						To:        rv.To,
-						Departure: dep,
-						Arrival:   dep + rv.Minutes,
-						Transfers: rv.Transfers,
-						Via:       rv.Via,
+						ID:         fmt.Sprintf("%s_%s_%s_%s", d.from, d.to, name, compactTime(dep)),
+						From:       d.from,
+						To:         d.to,
+						Departure:  dep,
+						Arrival:    dep + v.Minutes,
+						Transfers:  len(d.via),
+						Via:        d.via,
+						Accessible: v.Accessible,
+						Mode:       v.Mode,
 					})
 				}
 			}
@@ -139,6 +184,21 @@ func generateConnections(pairs [][]routeVariant) []Connection {
 	}
 	slices.SortStableFunc(result, func(a, b Connection) int { return a.Departure - b.Departure })
 	return result
+}
+
+// StopIDs liefert alle Orte der Verbindung: Start, Umstiege, Ziel.
+func (c Connection) StopIDs() []string {
+	ids := append([]string{c.From}, c.Via...)
+	return append(ids, c.To)
+}
+
+// stopNames wandelt Stop-IDs in Namen um.
+func stopNames(ids []string) []string {
+	names := make([]string, 0, len(ids))
+	for _, id := range ids {
+		names = append(names, stopsByID[id].Name)
+	}
+	return names
 }
 
 // formatTime wandelt Minuten seit Mitternacht in "HH:MM" um.

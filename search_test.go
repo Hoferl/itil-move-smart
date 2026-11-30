@@ -198,4 +198,48 @@ func TestDataConsistency(t *testing.T) {
 	if len(connectionsByID) != len(connections) {
 		t.Errorf("Verbindungs-IDs nicht eindeutig")
 	}
+
+	// Je Richtung: mind. eine barrierefreie und eine nicht barrierefreie
+	// Variante sowie ein Bus; Via-Orte sind gültige Stop-IDs.
+	type info struct{ accessible, notAccessible, bus bool }
+	byPair := map[[2]string]*info{}
+	for _, c := range connections {
+		key := [2]string{c.From, c.To}
+		if byPair[key] == nil {
+			byPair[key] = &info{}
+		}
+		in := byPair[key]
+		in.accessible = in.accessible || c.Accessible
+		in.notAccessible = in.notAccessible || !c.Accessible
+		if c.Mode == modeBus {
+			in.bus = true
+			if !c.Accessible || len(c.Via) != 0 {
+				t.Errorf("Bus %s muss direkt und barrierefrei sein", c.ID)
+			}
+		} else if c.Mode != modeTrain {
+			t.Errorf("%s: unbekanntes Verkehrsmittel %q", c.ID, c.Mode)
+		}
+		for _, id := range c.Via {
+			if _, ok := stopsByID[id]; !ok || id == c.From || id == c.To {
+				t.Errorf("%s: ungültiger Via-Ort %q", c.ID, id)
+			}
+		}
+		if c.Transfers != len(c.Via) {
+			t.Errorf("%s: Umstiege %d, Via %v", c.ID, c.Transfers, c.Via)
+		}
+	}
+	for key, in := range byPair {
+		if !in.accessible || !in.notAccessible || !in.bus {
+			t.Errorf("%v: barrierefrei=%v, nicht barrierefrei=%v, Bus=%v", key, in.accessible, in.notAccessible, in.bus)
+		}
+	}
+	if len(byPair) != len(stops)*(len(stops)-1) {
+		t.Errorf("%d Richtungen, erwartet %d", len(byPair), len(stops)*(len(stops)-1))
+	}
+
+	// Bus ist langsamer als der schnellste Zug
+	bus := connectionsByID["wien-hbf_linz-hbf_bus_0740"]
+	if bus.Mode != modeBus || bus.Duration() <= 75 {
+		t.Errorf("Bus Wien → Linz: %+v", bus)
+	}
 }

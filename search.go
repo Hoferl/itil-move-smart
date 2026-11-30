@@ -108,10 +108,6 @@ type connectionJSON struct {
 
 func toJSON(c Connection) connectionJSON {
 	status, delay := connectionStatus(c.ID)
-	via := c.Via
-	if via == nil {
-		via = []string{}
-	}
 	return connectionJSON{
 		ID:           c.ID,
 		From:         stopsByID[c.From].Name,
@@ -120,7 +116,7 @@ func toJSON(c Connection) connectionJSON {
 		Arrival:      formatTime(c.Arrival),
 		Duration:     c.Duration(),
 		Transfers:    c.Transfers,
-		Via:          via,
+		Via:          stopNames(c.Via), // API zeigt weiterhin Namen
 		Status:       status,
 		DelayMinutes: delay,
 	}
