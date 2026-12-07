@@ -294,11 +294,11 @@ async function refreshAlternatives() {
   renderWatched();
 }
 
-/** Eine Alternative kompakt: Zeiten, Badges (inkl. Verkehrsmittel), Details. */
+/** Eine Alternative kompakt: Zeiten und Badges (inkl. Verkehrsmittel und Anbieter). */
 function renderAlternative(alt) {
   const row = el("div", "alt");
   row.append(el("div", "alt-times", `${alt.departure} → ${alt.arrival}`));
-  row.append(connectionBadges(alt, { showMode: true }));
+  row.append(connectionBadges(alt));
   return row;
 }
 

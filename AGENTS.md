@@ -39,22 +39,23 @@ go.mod nicht ändern, keine Features neuer als die installierte Version nutzen).
 
 Sprint 1 (Suche, Beobachten, Verspätungs-/Ausfall-Pop-ups) und Sprint 2
 (Tabs, barrierefreie Verbindungen, Aufzugsstörungen, Alternativen,
-Benachrichtigungsregeln) sind umgesetzt. Anforderungen: `PROTOTYP_REQUIREMENTS.md`
+Benachrichtigungsregeln) sind umgesetzt, dazu der Kanban-Task „Verkehrsanbieter“. Anforderungen: `PROTOTYP_REQUIREMENTS.md`
 bzw. `SPRINT2_REQUIREMENTS.md` (liegen nicht im Repo, nur beim Team).
 
 ## Struktur
 
 ```
 main.go           Server-Start, Routing (Go-1.22-Muster "GET /pfad"), embed
-data.go           Datenmodell, Orte, Routenvarianten (pair/train, Bus automatisch), Generierung
+data.go           Datenmodell, Orte, Anbieter, Routenvarianten (pair/train, Bus automatisch), Generierung
 search.go         /api/stops, /api/connections, toJSON (API-Darstellung einer Verbindung)
 events.go         Verspätungen/Ausfälle, SSE-Broker (publish(name, v)), Admin-Endpunkte
 elevators.go      Aufzugsstörungen je Ort (voreingestellt: St. Pölten Hbf), Admin-Endpunkte
 alternatives.go   /api/alternatives (5 Regeln, siehe Kommentar an findAlternatives)
+operators_test.go Tests für operatorFor und die Anbieter in Daten und API
 *_test.go         Unit-Tests (httptest für Handler und SSE)
 static/
   index.html      Fahrgast-Ansicht: Tabs "Suche" / "Beobachtet"
-  shared.js       $, el, fetchJSON, badge(), statusBadge(), connectionBadges() – auch für Admin
+  shared.js       $, el, fetchJSON, badge(), statusBadge(), operatorBadge(), connectionBadges() – auch für Admin
   app.js          Fahrgast-Logik: Suche, Beobachten, Pop-ups, Regeln, Alternativen, SSE
   style.css       gemeinsames Styling (auch Admin)
   admin.html      Demo-Seite: Verspätungen, Ausfälle, Aufzüge (Skript inline, nutzt shared.js)
@@ -68,6 +69,15 @@ static/
   `TestDataConsistency` prüft das.
 - **Takt / IDs:** r1 alle 30 min ab :00, r2/r3 stündlich ab :15/:30, Bus ab :40.
   ID: `<von>_<nach>_<r1|r2|r3|bus>_<HHMM>`.
+- **Verkehrsanbieter:** Typ `Operator` (ID, Name, Kürzel) und Map `operators` in
+  `data.go`. Jede `Connection` hat `OperatorID`, gesetzt beim Generieren über
+  `operatorFor(mode, stopIDs)`: Zug → `oebb`; Bus mit St. Pölten Hbf als Start, Ziel
+  oder Via → `mrb` (Mostviertel Regionalbus, ausgedacht); sonstiger Bus → `postbus`.
+  `Mode` (Zug/Bus) bleibt daneben bestehen. Die API liefert `operator: {id, name, short}`.
+  Frontend: `operatorBadge()` zeigt „🚆 ÖBB“, „🚌 PB“, „🚌 MRB“ (title/aria-label mit
+  vollem Namen); fehlt `operator` (alte localStorage-Einträge), wie früher „🚌 Bus“/„🚆 Zug“.
+  **Neuer Anbieter:** eine Zeile in `operators` und eine Regel in `operatorFor`
+  ergänzen, Fall in `TestOperatorFor` (operators_test.go) aufnehmen.
 - **Aufzug betroffen:** irgendein Ort aus `Connection.StopIDs()` (Start, Via, Ziel).
 - **Alternativen:** `findAlternatives` – gleiche Strecke, nicht selbst, Abfahrt
   0–90 min nach Plan, nicht ausgefallen/≤ 5 min verspätet, bei barrierefrei ohne

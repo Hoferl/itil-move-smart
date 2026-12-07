@@ -23,6 +23,7 @@ type Connection struct {
 	Via        []string // Stop-IDs der Umstiegsorte, darf leer sein
 	Accessible bool     // barrierefrei
 	Mode       string   // Verkehrsmittel: "Zug" oder "Bus"
+	OperatorID string   // Verkehrsanbieter, Schlüssel in operators
 }
 
 // Duration liefert die Fahrzeit in Minuten.
@@ -56,6 +57,41 @@ const (
 	modeTrain = "Zug"
 	modeBus   = "Bus"
 )
+
+// Operator ist ein Verkehrsanbieter.
+type Operator struct {
+	ID    string `json:"id"`    // z. B. "postbus"
+	Name  string `json:"name"`  // voller Name, z. B. "ÖBB-Postbus"
+	Short string `json:"short"` // Kürzel für die Oberfläche, z. B. "PB"
+}
+
+// operators: alle Anbieter. Ein weiterer Anbieter ist eine Zeile hier plus
+// eine Regel in operatorFor.
+var operators = map[string]Operator{
+	"oebb":    {"oebb", "ÖBB", "ÖBB"},
+	"postbus": {"postbus", "ÖBB-Postbus", "PB"},
+	"mrb":     {"mrb", "Mostviertel Regionalbus", "MRB"},
+}
+
+// regionalBusStop: Busse, die diesen Ort anfahren (Start, Via oder Ziel),
+// fährt der regionale Anbieter "mrb".
+const regionalBusStop = "st-poelten-hbf"
+
+// operatorFor ordnet einer Verbindung ihren Anbieter zu:
+//   - Zug → "oebb"
+//   - Bus, wenn St. Pölten Hbf Start, Ziel oder Via-Halt ist → "mrb"
+//   - sonstiger Bus → "postbus"
+//
+// stopIDs sind alle Orte der Verbindung (Start, Via, Ziel).
+func operatorFor(mode string, stopIDs []string) string {
+	if mode != modeBus {
+		return "oebb"
+	}
+	if slices.Contains(stopIDs, regionalBusStop) {
+		return "mrb"
+	}
+	return "postbus"
+}
 
 // train ist eine Kurzschreibweise für eine Zugvariante.
 func train(minutes int, accessible bool, via ...string) routeVariant {
@@ -167,7 +203,7 @@ func generateConnections(pairs []routePair) []Connection {
 
 			for _, d := range directions {
 				for dep := firstDeparture + offset; dep <= lastDeparture; dep += interval {
-					result = append(result, Connection{
+					c := Connection{
 						ID:         fmt.Sprintf("%s_%s_%s_%s", d.from, d.to, name, compactTime(dep)),
 						From:       d.from,
 						To:         d.to,
@@ -177,7 +213,9 @@ func generateConnections(pairs []routePair) []Connection {
 						Via:        d.via,
 						Accessible: v.Accessible,
 						Mode:       v.Mode,
-					})
+					}
+					c.OperatorID = operatorFor(c.Mode, c.StopIDs())
+					result = append(result, c)
 				}
 			}
 		}

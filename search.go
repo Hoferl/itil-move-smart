@@ -117,8 +117,9 @@ type connectionJSON struct {
 	Status       string   `json:"status"` // "ok", "delay" oder "cancel"
 	DelayMinutes int      `json:"delayMinutes"`
 	Accessible   bool     `json:"accessible"`
-	Mode         string   `json:"mode"`    // "Zug" oder "Bus"
-	StopIDs      []string `json:"stopIds"` // Start, Via, Ziel
+	Mode         string   `json:"mode"`     // "Zug" oder "Bus"
+	Operator     Operator `json:"operator"` // Verkehrsanbieter
+	StopIDs      []string `json:"stopIds"`  // Start, Via, Ziel
 	// Namen der Orte dieser Verbindung mit Aufzugsstörung, sonst leer
 	ElevatorOutages []string `json:"elevatorOutages"`
 }
@@ -138,6 +139,7 @@ func toJSON(c Connection) connectionJSON {
 		DelayMinutes: delay,
 		Accessible:   c.Accessible,
 		Mode:         c.Mode,
+		Operator:     operators[c.OperatorID],
 		StopIDs:      c.StopIDs(),
 
 		ElevatorOutages: elevatorOutageNames(c),

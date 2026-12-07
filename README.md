@@ -35,7 +35,7 @@ mit DevTools → Geräteansicht (z. B. iPhone 14). In einem zweiten Tab **/admin
 
 1. **Barrierefrei suchen:** Von *Wien Hbf* nach *Linz Hbf*, Uhrzeit 07:10,
    **Nur barrierefreie Verbindungen** anhaken und suchen. Alle Treffer tragen
-   das Badge ♿ Barrierefrei, darunter auch ein 🚌 Bus. Zum Vergleich ohne Haken
+   das Badge ♿ Barrierefrei, darunter auch ein Bus (🚌 PB). Zum Vergleich ohne Haken
    suchen: Dann erscheint auch die nicht barrierefreie Verbindung 07:30 über
    St. Pölten, mit ⚠ Aufzug außer Betrieb: St. Pölten Hbf.
 2. **Beobachten:** Mit Haken bei **07:15 → 08:40 (über Wien Meidling)** auf
@@ -141,8 +141,13 @@ Jede Verbindung in den Antworten enthält:
 | `transfers`, `via` | Umstiege, Namen der Umstiegsorte |
 | `status`, `delayMinutes` | Störungsstatus (`ok`, `delay`, `cancel`) |
 | `accessible`, `mode` | barrierefrei, Verkehrsmittel (`Zug`/`Bus`) |
+| `operator` | Verkehrsanbieter, z. B. `{"id": "mrb", "name": "Mostviertel Regionalbus", "short": "MRB"}` |
 | `stopIds` | Start, Via, Ziel als IDs |
 | `elevatorOutages` | Namen betroffener Orte, sonst leer |
+
+**Verkehrsanbieter:** Alle Züge fährt die ÖBB (Badge `🚆 ÖBB`). Busse fährt
+der ÖBB-Postbus (`🚌 PB`). Busse, die St. Pölten Hbf als Start, Ziel oder
+Via-Halt haben, fährt der (ausgedachte) Mostviertel Regionalbus (`🚌 MRB`).
 
 Das Event `elevator` enthält `stopId`, `stopName` und `status` (`out` oder
 `resolved`). Es wird nur bei einer Änderung gesendet.
