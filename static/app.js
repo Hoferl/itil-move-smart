@@ -472,13 +472,21 @@ function notificationText(ev, previous) {
   return `${conn} hat +${ev.delayMinutes} min Verspätung.`;
 }
 
+// Störungs-Pop-ups schließen sich nach dieser Zeit selbst. Die Dauer steht nur
+// hier; sie geht als CSS-Variable --popup-duration an die Balken-Animation.
+const POPUP_DURATION_MS = 10000;
+const POPUP_FADE_MS = 200; // kurzes Ausblenden beim automatischen Schließen
+
 /**
  * Zeigt ein Pop-up (Toast) oben auf der Seite.
  *   type:     "info", "ok", "delay", "cancel" oder "elevator" (bestimmt die Farbe)
  *   options:  extra    – zusätzlicher Inhalt unter dem Text (DOM-Knoten)
  *             view     – Button "Ansehen" (wechselt zum Tab "Beobachtet")
  *             autoHide – nach so vielen ms automatisch schließen (für kurze Bestätigungen)
- * Störungs-Pop-ups bleiben stehen, bis sie geschlossen werden.
+ * Störungs-Pop-ups (ohne autoHide) haben "Schließen" und einen Balken am
+ * unteren Rand. Der Balken läuft per CSS-Animation in POPUP_DURATION_MS ab;
+ * an deren Ende (animationend) schließt sich das Pop-up. Bei Hover oder Fokus
+ * pausiert die Animation per CSS und damit auch das Schließen.
  */
 function showToast(text, type, options = {}) {
   const toast = el("div", "toast " + type);
@@ -496,21 +504,45 @@ function showToast(text, type, options = {}) {
       const view = el("button", "toast-view", "Ansehen");
       view.type = "button";
       view.addEventListener("click", () => {
-        toast.remove();
+        closeToast(toast);
         showTab("beobachtet");
       });
       actions.append(view);
     }
     const close = el("button", "toast-close", "Schließen");
     close.type = "button";
-    close.addEventListener("click", () => toast.remove());
+    close.addEventListener("click", () => closeToast(toast));
     actions.append(close);
     toast.append(actions);
+
+    // Ablaufender Balken = Timer. Jedes Pop-up hat seinen eigenen, vollen Balken.
+    const timer = el("div", "toast-timer");
+    timer.setAttribute("aria-hidden", "true");
+    timer.addEventListener("animationend", () => closeToast(toast, true));
+    toast.style.setProperty("--popup-duration", POPUP_DURATION_MS + "ms");
+    toast.style.setProperty("--popup-fade", POPUP_FADE_MS + "ms");
+    toast.append(timer);
   } else {
     setTimeout(() => toast.remove(), options.autoHide);
   }
   $("toasts").prepend(toast);
   return toast;
+}
+
+/**
+ * Schließt ein Pop-up genau einmal: per Button sofort, nach Ablauf (fade) mit
+ * kurzem Ausblenden. Mit dem Element verschwindet auch seine Balken-Animation,
+ * es bleibt also kein Timer übrig, der später noch einmal schließt.
+ */
+function closeToast(toast, fade = false) {
+  if (toast.dataset.closing) return;
+  toast.dataset.closing = "true";
+  if (!fade) {
+    toast.remove();
+    return;
+  }
+  toast.classList.add("closing");
+  setTimeout(() => toast.remove(), POPUP_FADE_MS);
 }
 
 /** Systembenachrichtigung, falls erlaubt. */

@@ -269,6 +269,8 @@ button { font: inherit; cursor: pointer; }
   gap: 8px;
 }
 .toast {
+  position: relative;
+  overflow: hidden; /* Balken unten folgt den runden Ecken */
   padding: 12px 14px;
   border-radius: var(--radius);
   color: #fff;
@@ -291,6 +293,42 @@ button { font: inherit; cursor: pointer; }
   font-weight: 600;
 }
 .toast-actions .toast-view { background: #fff; color: var(--text); }
+
+/* Ablaufender Balken der Störungs-Pop-ups: schrumpft von rechts nach links.
+   Die Animation ist zugleich der Timer (app.js schließt bei animationend). */
+.toast-timer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: rgba(255, 255, 255, .75);
+  transform-origin: left;
+  animation: popup-countdown var(--popup-duration, 10s) linear forwards;
+}
+/* Lesen: bei Maus über dem Pop-up oder Fokus auf einem Button anhalten */
+.toast:hover .toast-timer,
+.toast:focus-within .toast-timer { animation-play-state: paused; }
+.toast.closing {
+  opacity: 0;
+  transition: opacity var(--popup-fade, .2s) ease-out;
+  pointer-events: none;
+}
+@keyframes popup-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+/* Ohne Bewegung: Balken bleibt statisch, die Animation ändert nichts Sichtbares,
+   läuft aber gleich lang und pausiert gleich – das Pop-up schließt also trotzdem
+   nach der Dauer. */
+@keyframes popup-countdown-static {
+  from { opacity: .6; }
+  to { opacity: .6; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-timer { animation-name: popup-countdown-static; }
+  .toast.closing { transition: none; }
+}
 @keyframes slide-in {
   from { transform: translateY(-20px); opacity: 0; }
   to { transform: none; opacity: 1; }

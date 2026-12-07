@@ -90,6 +90,12 @@ static/
   `accessibleOnly` (Filter beim Beobachten) und `lastNotified`.
 - **Badges:** immer über `connectionBadges()` / `statusBadge()` aus `shared.js`
   (Symbol `aria-hidden`, Text sichtbar). Keine eigenen Badge-Varianten bauen.
+- **Pop-ups:** `showToast()` in `app.js`. Störungs-Pop-ups (Ausfall, Verspätung,
+  Aufzug) schließen sich nach `POPUP_DURATION_MS` (10 s, einzige Stelle; geht als
+  CSS-Variable `--popup-duration` an den Balken). Der Balken `.toast-timer` ist eine
+  CSS-Animation und zugleich der Timer (`animationend` → `closeToast()`); bei Hover
+  oder Fokus im Pop-up pausiert sie per CSS. `prefers-reduced-motion`: statischer
+  Balken, Schließen trotzdem nach 10 s. Kurze Bestätigungen nutzen `autoHide`.
 - **Tabs:** `showTab()` in `app.js`, Zustand im URL-Hash (`#suche`, `#beobachtet`).
 
 ## Konventionen
