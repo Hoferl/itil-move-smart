@@ -63,6 +63,12 @@
         </form>
       </div>
 
+      <!-- Wofür die Ergebnisse gelten, z. B. "Wien Hbf → St. Pölten Hbf · Abfahrt ab 18:57" -->
+      <p id="results-heading" class="results-heading" hidden></p>
+      <div id="loading" class="loading" role="status" aria-live="polite" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Verbindungen werden aktualisiert …</span>
+      </div>
       <p id="message" class="message" hidden></p>
       <div id="results" class="cards"></div>
     </section>

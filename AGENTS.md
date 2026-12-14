@@ -39,7 +39,8 @@ go.mod nicht ändern, keine Features neuer als die installierte Version nutzen).
 
 Sprint 1 (Suche, Beobachten, Verspätungs-/Ausfall-Pop-ups) und Sprint 2
 (Tabs, barrierefreie Verbindungen, Aufzugsstörungen, Alternativen,
-Benachrichtigungsregeln) sind umgesetzt, dazu der Kanban-Task „Verkehrsanbieter“. Anforderungen: `PROTOTYP_REQUIREMENTS.md`
+Benachrichtigungsregeln) sind umgesetzt, dazu die Kanban-Tasks „Verkehrsanbieter“,
+„Pop-up schließt nach 10 s“ und „Automatische Neusuche“. Anforderungen: `PROTOTYP_REQUIREMENTS.md`
 bzw. `SPRINT2_REQUIREMENTS.md` (liegen nicht im Repo, nur beim Team).
 
 ## Struktur
@@ -96,6 +97,17 @@ static/
   CSS-Animation und zugleich der Timer (`animationend` → `closeToast()`); bei Hover
   oder Fokus im Pop-up pausiert sie per CSS. `prefers-reduced-motion`: statischer
   Balken, Schließen trotzdem nach 10 s. Kurze Bestätigungen nutzen `autoHide`.
+- **Suche:** `runSearch(q)` in `app.js` für Button und automatische Suche. Die
+  automatische Suche ist erst aktiv, nachdem einmal per Button gesucht wurde
+  (`hasSearched`), und bleibt dann aktiv. Automatisch gesucht wird bei Auswahl eines
+  Vorschlags in Von/Nach, Fokusverlust mit geändertem Ort, „Tauschen“,
+  Abfahrt/Ankunft und An-/Abhaken von „Nur barrierefreie“ (sofort) – nicht beim
+  Zeitfeld –, nur mit zwei gültigen, verschiedenen Orten und nur bei geänderter
+  Eingabe (`sameQuery`, `lastQuery`). Regel: **veraltete Ergebnisse nie anzeigen** – bei
+  ungültiger Eingabe sofort `clearResults()` mit Hinweis, während der Suche sind die
+  alten Ergebnisse ausgeblendet (Spinner), überholte Antworten verwirft `searchId`.
+  Über der Liste steht, wofür sie gilt (`#results-heading`). Spinner mindestens
+  `MIN_LOADING_MS` (400 ms, nur Frontend).
 - **Tabs:** `showTab()` in `app.js`, Zustand im URL-Hash (`#suche`, `#beobachtet`).
 
 ## Konventionen

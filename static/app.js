@@ -24,9 +24,14 @@ function formatDuration(min) {
 // Autovervollständigung für "Von" und "Nach"
 // Die ID des gewählten Orts steht in input.dataset.id. Wird getippt, ohne
 // einen Vorschlag zu wählen, ist dataset.id leer.
+//   onSelect:     ein Vorschlag wurde gewählt (Maus oder Tastatur)
+//   onInvalidate: der bisher gewählte Ort gilt nicht mehr (Text geändert/gelöscht)
+//   onLeave:      das Feld hat den Fokus verloren
+// Vorschläge werden auf mousedown mit preventDefault() gewählt: Das Feld behält
+// dabei den Fokus, es gibt also keinen Fokusverlust mit dem halb getippten Wert.
 // ---------------------------------------------------------------------------
 
-function setupAutocomplete(input, list, hint) {
+function setupAutocomplete(input, list, hint, { onSelect, onInvalidate, onLeave }) {
   let timer = null;
   let items = [];
   let active = -1;
@@ -41,6 +46,7 @@ function setupAutocomplete(input, list, hint) {
     input.dataset.id = stop.id;
     markValid(input, hint, true);
     close();
+    onSelect();
   }
 
   function render() {
@@ -71,7 +77,9 @@ function setupAutocomplete(input, list, hint) {
   }
 
   input.addEventListener("input", () => {
+    const hadStop = !!input.dataset.id;
     delete input.dataset.id; // Freitext gilt erst nach Auswahl als gültig
+    if (hadStop) onInvalidate();
     clearTimeout(timer);
     timer = setTimeout(load, 200);
   });
@@ -79,7 +87,10 @@ function setupAutocomplete(input, list, hint) {
     clearTimeout(timer);
     timer = setTimeout(load, 200);
   });
-  input.addEventListener("blur", close);
+  input.addEventListener("blur", () => {
+    close();
+    onLeave();
+  });
 
   // Tastatur: Pfeiltasten, Enter, Escape
   input.addEventListener("keydown", (e) => {
@@ -135,9 +146,29 @@ function renderCard(conn) {
 
 // ---------------------------------------------------------------------------
 // Suche
+//
+// Regel: Es wird nie eine veraltete Route angezeigt. Ergebnisse gelten immer
+// für genau die Eingabe in der Überschrift darüber; ändert sich die Strecke,
+// werden sie sofort ausgeblendet und durch die neue Suche (oder einen Hinweis)
+// ersetzt.
+//
+// Die automatische Suche ist erst aktiv, nachdem einmal per Button gesucht
+// wurde (hasSearched); vorher kann man das Formular in Ruhe ausfüllen. Danach
+// wird automatisch gesucht bei: Auswahl eines Vorschlags in "Von"/"Nach",
+// Fokusverlust eines dieser Felder mit geändertem Ort, "Tauschen",
+// Abfahrt/Ankunft und An-/Abhaken von "Nur barrierefreie" (sofort). Das
+// Zeitfeld löst keine Suche aus (dafür bleibt der Button). Gleiche Eingabe wie
+// bei der letzten Suche → keine neue Anfrage.
 // ---------------------------------------------------------------------------
 
-let lastResults = []; // zuletzt angezeigte Verbindungen
+const MIN_LOADING_MS = 400; // Ladeanzeige mindestens so lange zeigen (nur Frontend)
+const CHOOSE_STOPS_TEXT = "Bitte Start und Ziel aus der Liste auswählen.";
+const SAME_STOPS_TEXT = "Start und Ziel sind gleich. Bitte ein anderes Ziel wählen.";
+
+let lastResults = [];     // zuletzt angezeigte Verbindungen
+let lastQuery = null;     // Eingabe der letzten (laufenden oder fertigen) Suche, sonst null
+let searchId = 0;         // Zähler: nur die Antwort der neuesten Suche wird angezeigt
+let hasSearched = false;  // erst nach der ersten Suche per Button ist die automatische Suche aktiv
 
 function showMessage(text, isError) {
   const msg = $("message");
@@ -150,7 +181,100 @@ function renderResults() {
   $("results").replaceChildren(...lastResults.map(renderCard));
 }
 
-async function search(event) {
+/** Aktuelle Eingabe des Formulars. from/to sind leer, wenn kein Ort ausgewählt ist. */
+function currentQuery() {
+  return {
+    from: $("from").dataset.id || "",
+    to: $("to").dataset.id || "",
+    fromName: $("from").value,
+    toName: $("to").value,
+    time: $("time").value,
+    mode: document.querySelector('input[name="mode"]:checked').value,
+    accessible: $("accessible").checked,
+  };
+}
+
+/** Gleiche Suche? (Start, Ziel, Zeit, Modus, Filter) */
+function sameQuery(a, b) {
+  return !!a && !!b && a.from === b.from && a.to === b.to && a.time === b.time
+    && a.mode === b.mode && a.accessible === b.accessible;
+}
+
+/** Überschrift über den Ergebnissen, z. B. "Wien Hbf → St. Pölten Hbf · Abfahrt ab 18:57". */
+function resultsHeadingText(q) {
+  const when = q.mode === "arrival" ? `Ankunft bis ${q.time}` : `Abfahrt ab ${q.time}`;
+  return `${q.fromName} → ${q.toName} · ${when}${q.accessible ? " · nur barrierefrei" : ""}`;
+}
+
+function setResultsHeading(q) {
+  $("results-heading").textContent = q ? resultsHeadingText(q) : "";
+  $("results-heading").hidden = !q;
+}
+
+/**
+ * Entfernt Ergebnisse, Überschrift und Ladeanzeige sofort und zeigt stattdessen
+ * einen Hinweis. Eine noch laufende Suche wird verworfen.
+ */
+function clearResults(message, isError) {
+  searchId++;
+  lastQuery = null;
+  lastResults = [];
+  renderResults();
+  setResultsHeading(null);
+  $("loading").hidden = true;
+  showMessage(message, isError);
+}
+
+/**
+ * Führt eine Suche aus (Button und automatische Suche). Die alten Ergebnisse
+ * werden sofort ausgeblendet, die Ladeanzeige bleibt mindestens
+ * MIN_LOADING_MS sichtbar. Ist inzwischen eine neuere Suche gestartet oder die
+ * Eingabe ungültig geworden, wird die Antwort verworfen.
+ */
+async function runSearch(q) {
+  const id = ++searchId;
+  lastQuery = q;
+  lastResults = []; // auch SSE-Updates zeigen jetzt keine alte Liste mehr
+  renderResults();
+  setResultsHeading(null);
+  showMessage("");
+  $("loading").hidden = false;
+
+  const params = new URLSearchParams({ from: q.from, to: q.to, time: q.time, mode: q.mode });
+  if (q.accessible) params.set("accessible", "true");
+  const minDelay = new Promise((resolve) => setTimeout(resolve, MIN_LOADING_MS));
+
+  let results = null;
+  let error = null;
+  try {
+    results = await fetchJSON("/api/connections?" + params);
+  } catch (err) {
+    error = err;
+  }
+  await minDelay;
+  if (id !== searchId) return; // überholt: neuere Suche oder Eingabe geändert
+
+  $("loading").hidden = true;
+  if (error) {
+    lastQuery = null; // nächste Änderung darf erneut suchen
+    showMessage("Suche fehlgeschlagen: " + error.message, true);
+    return;
+  }
+  lastResults = results;
+  renderResults();
+  setResultsHeading(q);
+  showMessage(results.length === 0
+    ? (q.accessible
+      ? "Keine barrierefreien Verbindungen zu dieser Zeit gefunden. Bitte eine andere Uhrzeit versuchen."
+      : "Keine Verbindungen zu dieser Zeit gefunden. Bitte eine andere Uhrzeit versuchen.")
+    : "");
+}
+
+/**
+ * Suche per Button "Verbindungen suchen": prüft die Felder und sucht immer.
+ * Die erste gültige Suche schaltet die automatische Suche ein (hasSearched).
+ */
+function search(event) {
   event.preventDefault();
   const from = $("from");
   const to = $("to");
@@ -160,34 +284,50 @@ async function search(event) {
   const toOk = !!to.dataset.id;
   markValid(from, $("from-hint"), fromOk);
   markValid(to, $("to-hint"), toOk);
-  if (!fromOk || !toOk) return;
-
-  if (from.dataset.id === to.dataset.id) {
-    showMessage("Start und Ziel sind gleich. Bitte ein anderes Ziel wählen.", true);
+  if (!fromOk || !toOk) {
+    clearResults(CHOOSE_STOPS_TEXT);
     return;
   }
-
-  const params = new URLSearchParams({
-    from: from.dataset.id,
-    to: to.dataset.id,
-    time: $("time").value,
-    mode: document.querySelector('input[name="mode"]:checked').value,
-  });
-  if ($("accessible").checked) params.set("accessible", "true");
-
-  try {
-    lastResults = await fetchJSON("/api/connections?" + params);
-    renderResults();
-    showMessage(lastResults.length === 0
-      ? ($("accessible").checked
-        ? "Keine barrierefreien Verbindungen zu dieser Zeit gefunden. Bitte eine andere Uhrzeit versuchen."
-        : "Keine Verbindungen zu dieser Zeit gefunden. Bitte eine andere Uhrzeit versuchen.")
-      : "");
-  } catch (err) {
-    lastResults = [];
-    renderResults();
-    showMessage("Suche fehlgeschlagen: " + err.message, true);
+  if (from.dataset.id === to.dataset.id) {
+    clearResults(SAME_STOPS_TEXT, true);
+    return;
   }
+  hasSearched = true;
+  runSearch(currentQuery());
+}
+
+/**
+ * Automatische Neusuche nach einer Änderung der Strecke oder der Optionen.
+ * Nur aktiv, nachdem einmal per Button gesucht wurde; sucht nur mit zwei
+ * gültigen, verschiedenen Orten und nur, wenn sich die Eingabe gegenüber der
+ * letzten Suche geändert hat.
+ */
+function autoSearch() {
+  if (!hasSearched) return; // erste Suche immer per Button
+  const q = currentQuery();
+  if (!q.from || !q.to) {
+    // Kein gültiger Ort: nie alte Ergebnisse stehen lassen
+    if (lastQuery || lastResults.length > 0) clearResults(CHOOSE_STOPS_TEXT);
+    return;
+  }
+  if (q.from === q.to) {
+    clearResults(SAME_STOPS_TEXT, true);
+    return;
+  }
+  if (sameQuery(q, lastQuery)) return; // nichts geändert → keine doppelte Anfrage
+  runSearch(q);
+}
+
+/** Fokusverlust von "Von"/"Nach": nur suchen, wenn sich der Ort geändert hat. */
+function stopFieldLeft() {
+  const q = currentQuery();
+  if (lastQuery && q.from === lastQuery.from && q.to === lastQuery.to) return;
+  autoSearch();
+}
+
+/** "Von"/"Nach" geändert, ohne neuen Ort zu wählen: alte Ergebnisse sofort entfernen. */
+function stopInvalidated() {
+  if (lastQuery || lastResults.length > 0) clearResults(CHOOSE_STOPS_TEXT);
 }
 
 function swapStops() {
@@ -198,6 +338,7 @@ function swapStops() {
   const toId = to.dataset.id;
   if (toId) from.dataset.id = toId; else delete from.dataset.id;
   if (fromId) to.dataset.id = fromId; else delete to.dataset.id;
+  autoSearch();
 }
 
 // ---------------------------------------------------------------------------
@@ -708,11 +849,16 @@ function connectEvents() {
 
 function init() {
   setupTabs();
-  setupAutocomplete($("from"), $("from-suggestions"), $("from-hint"));
-  setupAutocomplete($("to"), $("to-suggestions"), $("to-hint"));
+  const stopCallbacks = { onSelect: autoSearch, onInvalidate: stopInvalidated, onLeave: stopFieldLeft };
+  setupAutocomplete($("from"), $("from-suggestions"), $("from-hint"), stopCallbacks);
+  setupAutocomplete($("to"), $("to-suggestions"), $("to-hint"), stopCallbacks);
   $("swap").addEventListener("click", swapStops);
   $("time").value = nowHHMM();
   $("search-form").addEventListener("submit", search);
+  // Automatische Neusuche auch bei Abfahrt/Ankunft und dem Barrierefrei-Filter
+  // (nicht beim Zeitfeld: das feuert beim Tippen zu oft, dafür gibt es den Button).
+  document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", autoSearch));
+  $("accessible").addEventListener("change", autoSearch);
 
   loadWatched();
   renderWatched();
