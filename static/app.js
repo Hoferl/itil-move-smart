@@ -814,6 +814,330 @@ async function syncWatched() {
 }
 
 // ---------------------------------------------------------------------------
+// Test-Login (Sprint 4, S4-US08-T02)
+// Der Server prüft nur Benutzername und Passwort (POST /api/login). Wer
+// angemeldet ist, merkt sich der Browser in localStorage. Das ist nur eine
+// Demo, kein Schutz. Suchen und Beobachten gehen ausdrücklich auch ohne Login
+// (US08); nur Zusatzfunktionen wie Favoriten (US09) nutzen requireLogin().
+// ---------------------------------------------------------------------------
+
+const USER_KEY = "pendler-assistent.user";
+let currentUser = null;      // {username, name} oder null
+let afterLogin = null;       // Aktion, die nach erfolgreichem Login ausgeführt wird
+
+function loadUser() {
+  try {
+    const u = JSON.parse(localStorage.getItem(USER_KEY) || "null");
+    currentUser = u && typeof u.username === "string" && typeof u.name === "string"
+      ? { username: u.username, name: u.name }
+      : null;
+  } catch {
+    currentUser = null;
+  }
+}
+
+function saveUser() {
+  try {
+    if (currentUser) localStorage.setItem(USER_KEY, JSON.stringify(currentUser));
+    else localStorage.removeItem(USER_KEY);
+  } catch {
+    // ignorieren, Anmeldung gilt dann nur bis zum Neuladen
+  }
+}
+
+function isLoggedIn() {
+  return currentUser !== null;
+}
+
+/** Kopfzeile: "Anmelden" oder Name + "Abmelden". */
+function renderAccount() {
+  $("login-open").hidden = isLoggedIn();
+  $("account-info").hidden = !isLoggedIn();
+  $("account-name").textContent = isLoggedIn() ? currentUser.name : "";
+}
+
+/** Meldet anderen Teilen der App (z. B. später Favoriten), dass sich der Login geändert hat. */
+function setUser(user) {
+  currentUser = user;
+  saveUser();
+  renderAccount();
+  document.dispatchEvent(new CustomEvent("userchange", { detail: currentUser }));
+}
+
+/**
+ * Öffnet den Anmeldedialog.
+ *   reason: optionaler Hinweis, warum eine Anmeldung nötig ist
+ *   onSuccess: optionale Aktion nach erfolgreicher Anmeldung
+ */
+function openLogin(reason, onSuccess) {
+  afterLogin = onSuccess || null;
+  $("login-reason").textContent = reason || "";
+  $("login-reason").hidden = !reason;
+  $("login-error").hidden = true;
+  $("login-password").value = "";
+  $("login-dialog").showModal();
+  $("login-username").focus();
+}
+
+function closeLogin() {
+  afterLogin = null;
+  $("login-dialog").close();
+}
+
+async function submitLogin(event) {
+  event.preventDefault();
+  const username = $("login-username").value.trim();
+  const password = $("login-password").value;
+  const error = $("login-error");
+  if (!username || !password) {
+    error.textContent = "Bitte Benutzername und Passwort eingeben.";
+    error.hidden = false;
+    $(username ? "login-password" : "login-username").focus();
+    return;
+  }
+  const button = $("login-submit");
+  button.disabled = true;
+  try {
+    const user = await fetchJSON("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+    const next = afterLogin;
+    closeLogin();
+    $("login-password").value = "";
+    setUser({ username: user.username, name: user.name });
+    showToast(`Angemeldet als ${user.name}`, "ok", { autoHide: 2500 });
+    if (next) next();
+  } catch (err) {
+    error.textContent = err.message === "Failed to fetch"
+      ? "Server nicht erreichbar. Bitte später erneut versuchen."
+      : err.message;
+    error.hidden = false;
+    $("login-password").select();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function logout() {
+  const name = currentUser ? currentUser.name : "";
+  setUser(null);
+  showToast(name ? `${name} wurde abgemeldet` : "Abgemeldet", "info", { autoHide: 2500 });
+}
+
+/**
+ * Für Funktionen, die nur angemeldet verfügbar sind (z. B. Favoriten, US09):
+ * Ist niemand angemeldet, öffnet sich der Anmeldedialog mit Hinweis, und die
+ * Aktion läuft nach erfolgreicher Anmeldung. Gibt true zurück, wenn sie sofort lief.
+ *   requireLogin("Favoriten", () => addFavorite(...))
+ */
+function requireLogin(featureName, action) {
+  if (isLoggedIn()) {
+    action();
+    return true;
+  }
+  openLogin(`Für ${featureName} bitte anmelden.`, action);
+  return false;
+}
+
+function setupLogin() {
+  loadUser();
+  renderAccount();
+  $("login-open").addEventListener("click", () => openLogin());
+  $("logout").addEventListener("click", logout);
+  $("login-form").addEventListener("submit", submitLogin);
+  $("login-cancel").addEventListener("click", closeLogin);
+  // Escape schließt den Dialog von selbst; dann auch die wartende Aktion verwerfen.
+  $("login-dialog").addEventListener("close", () => { afterLogin = null; });
+  // Klick auf den abgedunkelten Hintergrund schließt den Dialog.
+  $("login-dialog").addEventListener("click", (e) => {
+    if (e.target === $("login-dialog")) closeLogin();
+  });
+  // Login/Logout in einem anderen Tab übernehmen.
+  window.addEventListener("storage", (e) => {
+    if (e.key !== USER_KEY) return;
+    loadUser();
+    renderAccount();
+    document.dispatchEvent(new CustomEvent("userchange", { detail: currentUser }));
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Favoriten (US09, S4-US09-T01)
+// Eine Favoritenstrecke ist Start + Ziel + Filter "nur barrierefrei" (ohne
+// Uhrzeit: feste Fahrzeiten sind nicht Teil des Sprints). Nur für angemeldete
+// Nutzer (requireLogin) und je Nutzer im Browser gespeichert (localStorage,
+// Schlüssel pendler-assistent.favorites.<username>). Der Server kennt keine
+// Favoriten. Auswahl eines Favoriten füllt die Suche aus und sucht sofort.
+// ---------------------------------------------------------------------------
+
+const FAVORITES_KEY_PREFIX = "pendler-assistent.favorites.";
+const MAX_FAVORITES = 10;
+let favorites = []; // [{from, fromName, to, toName, accessible}] des angemeldeten Nutzers
+
+function favoritesKey() {
+  return currentUser ? FAVORITES_KEY_PREFIX + currentUser.username : null;
+}
+
+function loadFavorites() {
+  favorites = [];
+  const key = favoritesKey();
+  if (!key) return;
+  try {
+    const list = JSON.parse(localStorage.getItem(key) || "[]");
+    if (Array.isArray(list)) {
+      favorites = list.filter((f) => f && typeof f.from === "string" && typeof f.to === "string"
+        && typeof f.fromName === "string" && typeof f.toName === "string");
+      favorites.forEach((f) => { f.accessible = !!f.accessible; });
+    }
+  } catch {
+    // kaputt oder nicht verfügbar: leer starten
+  }
+}
+
+function saveFavorites() {
+  const key = favoritesKey();
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(favorites));
+  } catch {
+    // ignorieren, Favoriten gelten dann nur bis zum Neuladen
+  }
+}
+
+function sameFavorite(a, b) {
+  return a.from === b.from && a.to === b.to && a.accessible === b.accessible;
+}
+
+function favoriteText(f) {
+  return `${f.fromName} → ${f.toName}`;
+}
+
+/** Die Strecke im Formular als Favorit, oder null ohne zwei gültige, verschiedene Orte. */
+function favoriteFromForm() {
+  const q = currentQuery();
+  if (!q.from || !q.to || q.from === q.to) return null;
+  return { from: q.from, fromName: q.fromName, to: q.to, toName: q.toName, accessible: q.accessible };
+}
+
+function findFavorite(f) {
+  return favorites.findIndex((x) => sameFavorite(x, f));
+}
+
+/** Button im Formular: "☆ Als Favorit speichern" bzw. "★ Als Favorit gespeichert". */
+function renderFavoriteButton() {
+  const btn = $("favorite-toggle");
+  const f = favoriteFromForm();
+  const saved = !!f && isLoggedIn() && findFavorite(f) >= 0;
+  btn.disabled = !f;
+  btn.setAttribute("aria-pressed", String(saved));
+  btn.classList.toggle("active", saved);
+  btn.querySelector(".favorite-icon").textContent = saved ? "★" : "☆";
+  btn.querySelector(".favorite-label").textContent = saved ? "Als Favorit gespeichert" : "Als Favorit speichern";
+  btn.title = f ? "" : "Erst Start und Ziel aus der Liste wählen";
+}
+
+/** Liste "Meine Favoriten" über dem Suchformular (nur angemeldet). */
+function renderFavorites() {
+  $("favorites").hidden = !isLoggedIn();
+  $("favorites-empty").hidden = favorites.length > 0;
+  const items = favorites.map((f, i) => {
+    const label = `${favoriteText(f)}${f.accessible ? ", nur barrierefrei" : ""}`;
+    const li = el("li", "favorite");
+    const pick = el("button", "favorite-pick");
+    pick.type = "button";
+    pick.append(el("span", "", favoriteText(f)));
+    if (f.accessible) {
+      const icon = el("span", "favorite-accessible", "♿");
+      icon.setAttribute("aria-hidden", "true");
+      pick.append(icon);
+    }
+    pick.setAttribute("aria-label", `Favorit ${label} suchen`);
+    pick.addEventListener("click", () => useFavorite(f));
+
+    const remove = el("button", "favorite-remove", "✕");
+    remove.type = "button";
+    remove.title = "Favorit entfernen";
+    remove.setAttribute("aria-label", `Favorit ${label} entfernen`);
+    remove.addEventListener("click", () => removeFavorite(i));
+
+    li.append(pick, remove);
+    return li;
+  });
+  $("favorites-list").replaceChildren(...items);
+  renderFavoriteButton();
+}
+
+function addFavorite(f) {
+  if (findFavorite(f) >= 0) {
+    renderFavorites();
+    return;
+  }
+  if (favorites.length >= MAX_FAVORITES) {
+    showToast(`Höchstens ${MAX_FAVORITES} Favoriten. Bitte zuerst einen entfernen.`, "info", { autoHide: 3500 });
+    return;
+  }
+  favorites.push(f);
+  saveFavorites();
+  renderFavorites();
+  showToast(`${favoriteText(f)}${f.accessible ? " (barrierefrei)" : ""} als Favorit gespeichert`, "ok", { autoHide: 2500 });
+}
+
+function removeFavorite(index) {
+  const [f] = favorites.splice(index, 1);
+  if (!f) return;
+  saveFavorites();
+  renderFavorites();
+  showToast(`${favoriteText(f)}${f.accessible ? " (barrierefrei)" : ""} aus den Favoriten entfernt`, "info", { autoHide: 2500 });
+}
+
+/** Button im Formular: speichern (verlangt Anmeldung) oder wieder entfernen. */
+function toggleFavorite() {
+  const f = favoriteFromForm();
+  if (!f) return;
+  requireLogin("Favoriten", () => {
+    // Nach einer Anmeldung sind die Favoriten des Nutzers geladen: erst dann prüfen.
+    const i = findFavorite(f);
+    if (i >= 0) removeFavorite(i);
+    else addFavorite(f);
+  });
+}
+
+/** Favorit auswählen: Formular ausfüllen und sofort suchen (Uhrzeit bleibt). */
+function useFavorite(f) {
+  const from = $("from");
+  const to = $("to");
+  from.value = f.fromName;
+  from.dataset.id = f.from;
+  to.value = f.toName;
+  to.dataset.id = f.to;
+  markValid(from, $("from-hint"), true);
+  markValid(to, $("to-hint"), true);
+  $("accessible").checked = f.accessible;
+  renderFavoriteButton();
+  hasSearched = true; // wie eine Suche per Button
+  runSearch(currentQuery());
+}
+
+function setupFavorites() {
+  $("favorite-toggle").addEventListener("click", toggleFavorite);
+  document.addEventListener("userchange", () => {
+    loadFavorites();
+    renderFavorites();
+  });
+  // Favoriten in einem anderen Tab geändert
+  window.addEventListener("storage", (e) => {
+    if (e.key && e.key === favoritesKey()) {
+      loadFavorites();
+      renderFavorites();
+    }
+  });
+  loadFavorites();
+  renderFavorites();
+}
+
+// ---------------------------------------------------------------------------
 // Live-Verbindung zum Server (SSE)
 // ---------------------------------------------------------------------------
 
@@ -849,10 +1173,17 @@ function connectEvents() {
 
 function init() {
   setupTabs();
-  const stopCallbacks = { onSelect: autoSearch, onInvalidate: stopInvalidated, onLeave: stopFieldLeft };
+  setupLogin();
+  const stopCallbacks = {
+    onSelect: () => { renderFavoriteButton(); autoSearch(); },
+    onInvalidate: () => { renderFavoriteButton(); stopInvalidated(); },
+    onLeave: stopFieldLeft,
+  };
   setupAutocomplete($("from"), $("from-suggestions"), $("from-hint"), stopCallbacks);
   setupAutocomplete($("to"), $("to-suggestions"), $("to-hint"), stopCallbacks);
-  $("swap").addEventListener("click", swapStops);
+  $("swap").addEventListener("click", () => { swapStops(); renderFavoriteButton(); });
+  $("accessible").addEventListener("change", renderFavoriteButton);
+  setupFavorites();
   $("time").value = nowHHMM();
   $("search-form").addEventListener("submit", search);
   // Automatische Neusuche auch bei Abfahrt/Ankunft und dem Barrierefrei-Filter

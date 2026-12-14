@@ -1,4 +1,4 @@
-# MoveSmart – Pendler-Assistent (Prototyp, Sprint 1 + 2)
+# MoveSmart – Pendler-Assistent (Prototyp, Sprint 1 bis 4)
 
 Click-Dummy für das Uni-Projekt. Fahrgäste suchen Verbindungen, auf Wunsch nur
 barrierefreie. Beobachtete Verbindungen melden Verspätungen, Ausfälle und
@@ -111,6 +111,9 @@ curl localhost:8080/admin/elevator-outages
 
 # Live-Events mitlesen (disruption und elevator)
 curl -N localhost:8080/api/events
+
+# Test-Login (nur Demo-Zugänge)
+curl -X POST localhost:8080/api/login -d '{"username": "demo", "password": "demo123"}'
 ```
 
 Verbindungs-IDs haben die Form `<von>_<nach>_<variante>_<HHMM>`. Die Variante
@@ -125,6 +128,7 @@ IDs stehen auch in der Antwort von `/api/connections`.
 | GET | `/api/connections?from=<id>&to=<id>&time=HH:MM&mode=departure\|arrival[&accessible=true]` | 5 Verbindungen ab bzw. bis zur Zeit |
 | GET | `/api/alternatives?connectionId=<id>&accessible=true\|false` | bis zu 2 Alternativen, sonst `[]` |
 | GET | `/api/events` | SSE-Stream: Events `disruption` und `elevator` |
+| POST | `/api/login` | Test-Login, Body `{"username": "...", "password": "..."}` |
 | POST | `/admin/disruption` | Störung setzen (`delay` mit `delayMinutes` 1–999, oder `cancel`) |
 | DELETE | `/admin/disruption/{connectionId}` | Störung aufheben (Event `type: "resolved"`) |
 | GET | `/admin/disruptions` | aktive Störungen |
@@ -152,6 +156,48 @@ Via-Halt haben, fährt der (ausgedachte) Mostviertel Regionalbus (`🚌 MRB`).
 Das Event `elevator` enthält `stopId`, `stopName` und `status` (`out` oder
 `resolved`). Es wird nur bei einer Änderung gesendet.
 
+## Test-Login (Sprint 4)
+
+> **Nur Demo, nicht für den öffentlichen Betrieb.** Die Zugänge stehen fest
+> im Code (`users.go`), Passwörter im Klartext, es gibt keine Sitzung auf dem
+> Server. Keine echten Passwörter verwenden.
+
+| Benutzername | Passwort | Anzeigename |
+|---|---|---|
+| `demo` | `demo123` | Demo-Fahrgast |
+| `pendler` | `pendler123` | Paula Pendlerin |
+
+`POST /api/login` prüft nur Benutzername und Passwort. Erfolg: 200 mit
+`{"username", "name"}` (nie das Passwort). Falsche Daten: 401 mit derselben
+Meldung für unbekannten Nutzer und falsches Passwort. Fehlende Angaben oder
+kaputtes JSON: 400. Beim Benutzernamen zählen Groß-/Kleinschreibung und
+Leerzeichen am Rand nicht. Suchen und Beobachten gehen weiterhin ohne Login
+(US08), nur spätere Zusatzfunktionen wie Favoriten sollen ihn brauchen.
+
+**In der Fahrgast-Ansicht:** Oben rechts **Anmelden** öffnet einen Dialog.
+Nach der Anmeldung steht dort der Name mit **Abmelden**. Der Browser merkt
+sich die Anmeldung (`localStorage`, übersteht Neuladen und gilt in allen Tabs).
+Funktionen, die eine Anmeldung brauchen, rufen in `app.js`
+`requireLogin("Favoriten", aktion)` auf: Ohne Anmeldung öffnet sich der Dialog
+mit dem Hinweis „Für Favoriten bitte anmelden.“, danach läuft die Aktion.
+
+## Favoriten (Sprint 4, US09)
+
+Regelmäßige Strecken lassen sich als Favorit speichern, damit man sie nicht
+jedes Mal neu eingeben muss. Ein Favorit ist **Start + Ziel + „Nur
+barrierefreie“** (ohne Uhrzeit). Favoriten brauchen eine Anmeldung und gelten
+je Nutzer; der Browser speichert sie (`localStorage`), der Server kennt sie nicht.
+
+1. Start und Ziel aus der Liste wählen, dann **☆ Als Favorit speichern**.
+   Ohne Anmeldung öffnet sich zuerst der Anmeldedialog, danach wird gespeichert.
+2. Über dem Formular erscheint **Meine Favoriten**. Tippen auf einen Favoriten
+   füllt Start, Ziel und Filter aus und sucht sofort (mit der eingestellten Uhrzeit).
+3. **✕** entfernt einen Favoriten. Ist die Strecke im Formular schon gespeichert,
+   zeigt der Button **★ Als Favorit gespeichert**; erneutes Tippen entfernt sie.
+
+Höchstens 10 Favoriten je Nutzer. Nach dem Abmelden sind die Favoriten
+ausgeblendet und beim nächsten Anmelden desselben Nutzers wieder da.
+
 Fehler liefern HTTP 400 mit `{"error": "..."}`, etwa bei unbekannter ID,
 ungültigen Parametern oder kaputtem JSON. Beim Aufheben von etwas, das gar
 nicht gestört ist, kommt 404.
@@ -165,11 +211,12 @@ search.go          /api/stops, /api/connections, JSON einer Verbindung
 events.go          Verspätungen/Ausfälle, SSE-Broker, Admin-Endpunkte
 elevators.go       Aufzugsstörungen je Ort, Admin-Endpunkte
 alternatives.go    /api/alternatives
+users.go           Test-Login: Demo-Zugänge, /api/login
 *_test.go          Unit-Tests
 static/
   index.html       Fahrgast-Ansicht (Tabs Suche / Beobachtet)
   shared.js        gemeinsame Hilfen und Badge-Komponente (auch Admin)
-  app.js           Logik der Fahrgast-Ansicht inkl. Benachrichtigungsregeln
+  app.js           Logik der Fahrgast-Ansicht inkl. Benachrichtigungsregeln und Test-Login
   style.css        Styling
   admin.html       Demo-Seite: Verspätungen, Ausfälle, Aufzüge
 AGENTS.md          Hinweise für Weiterentwicklung

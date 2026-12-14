@@ -42,6 +42,9 @@ func newMux() *http.ServeMux {
 	mux.HandleFunc("DELETE /admin/elevator-outage/{stopId}", handleClearElevatorOutage)
 	mux.HandleFunc("GET /admin/elevator-outages", handleListElevatorOutages)
 
+	// Test-Login (Sprint 4, nur Demo-Zugänge)
+	mux.HandleFunc("POST /api/login", handleLogin)
+
 	// Admin-Seite für die Demo
 	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, static, "admin.html")

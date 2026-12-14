@@ -89,7 +89,7 @@ h2 { font-size: 1.05rem; margin: 20px 4px 8px; }
 /* Formular */
 label { font-size: .85rem; color: var(--muted); }
 
-input[type="text"], input[type="time"], select {
+input[type="text"], input[type="password"], input[type="time"], select {
   width: 100%;
   font: inherit;
   padding: 10px 12px;
@@ -171,6 +171,114 @@ button { font: inherit; cursor: pointer; }
   font-weight: 600;
 }
 .primary:hover { background: var(--primary-dark); }
+.primary:disabled { opacity: .6; cursor: wait; }
+.secondary {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Test-Login (Sprint 4): Anmelden/Abmelden in der Kopfzeile */
+.account { display: flex; align-items: center; min-width: 0; }
+.account-info { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.account-name {
+  font-size: .9rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 160px;
+}
+.account-btn {
+  padding: 6px 12px;
+  border: 1px solid var(--primary);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--primary);
+  font-size: .9rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Favoriten (US09) */
+.favorites { margin: 0 0 12px; }
+.favorites h2 { margin: 0 4px 6px; font-size: .95rem; }
+.favorites .empty-hint { margin-bottom: 4px; }
+.favorites-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.favorite {
+  display: flex;
+  align-items: stretch;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.favorite-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-weight: 600;
+  text-align: left;
+}
+.favorite-pick span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.favorite-pick::before { content: "★"; color: var(--primary); }
+.favorite-pick:hover, .favorite-pick:focus-visible { background: #f7f8fa; }
+.favorite-accessible { color: var(--ok); }
+.favorite-remove {
+  width: 44px;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: none;
+  color: var(--muted);
+}
+.favorite-remove:hover, .favorite-remove:focus-visible { background: #fff5f5; color: var(--cancel); }
+
+/* Button "Als Favorit speichern" im Suchformular */
+.favorite-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 8px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  font-size: .9rem;
+  font-weight: 600;
+}
+.favorite-btn .favorite-icon { color: var(--primary); font-size: 1.1rem; line-height: 1; }
+.favorite-btn.active { border-style: solid; border-color: var(--primary); background: #fff5f6; }
+.favorite-btn:disabled { color: var(--muted); cursor: not-allowed; opacity: .6; }
+.favorite-btn:disabled .favorite-icon { color: var(--muted); }
+
+/* Anmeldedialog */
+.login-dialog {
+  width: min(400px, calc(100% - 24px));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .3);
+}
+.login-dialog::backdrop { background: rgba(28, 36, 48, .5); }
+.login-dialog form { padding: 16px; }
+.login-dialog h2 { margin: 0 0 8px; }
+.login-reason { margin: 0 0 8px; font-weight: 600; }
+.login-note { margin: 0 0 12px; font-size: .85rem; color: var(--muted); }
+.login-error { margin: 0 0 10px; color: var(--cancel); font-size: .9rem; }
+.login-actions { display: flex; gap: 8px; margin-top: 4px; }
 
 /* Ergebnisse */
 .message {

@@ -40,7 +40,9 @@ go.mod nicht ändern, keine Features neuer als die installierte Version nutzen).
 Sprint 1 (Suche, Beobachten, Verspätungs-/Ausfall-Pop-ups) und Sprint 2
 (Tabs, barrierefreie Verbindungen, Aufzugsstörungen, Alternativen,
 Benachrichtigungsregeln) sind umgesetzt, dazu die Kanban-Tasks „Verkehrsanbieter“,
-„Pop-up schließt nach 10 s“ und „Automatische Neusuche“. Anforderungen: `PROTOTYP_REQUIREMENTS.md`
+„Pop-up schließt nach 10 s“ und „Automatische Neusuche“. Sprint 4: S4-US08-T01
+(Test-Login-Daten, `POST /api/login`), T02 (Login-UI, `requireLogin`) und
+S4-US09-T01 (Favoriten) sind umgesetzt; offen ist US07 (exploratives Testen). Anforderungen: `PROTOTYP_REQUIREMENTS.md`
 bzw. `SPRINT2_REQUIREMENTS.md` (liegen nicht im Repo, nur beim Team).
 
 ## Struktur
@@ -52,6 +54,7 @@ search.go         /api/stops, /api/connections, toJSON (API-Darstellung einer Ve
 events.go         Verspätungen/Ausfälle, SSE-Broker (publish(name, v)), Admin-Endpunkte
 elevators.go      Aufzugsstörungen je Ort (voreingestellt: St. Pölten Hbf), Admin-Endpunkte
 alternatives.go   /api/alternatives (5 Regeln, siehe Kommentar an findAlternatives)
+users.go          Test-Login: feste Demo-Zugänge (users), checkLogin, POST /api/login
 operators_test.go Tests für operatorFor und die Anbieter in Daten und API
 *_test.go         Unit-Tests (httptest für Handler und SSE)
 static/
@@ -108,6 +111,28 @@ static/
   alten Ergebnisse ausgeblendet (Spinner), überholte Antworten verwirft `searchId`.
   Über der Liste steht, wofür sie gilt (`#results-heading`). Spinner mindestens
   `MIN_LOADING_MS` (400 ms, nur Frontend).
+- **Test-Login (Sprint 4, S4-US08-T01):** `users` in `users.go` (Schlüssel =
+  Benutzername klein, Passwort als nicht exportiertes Feld → nie im JSON).
+  `POST /api/login` prüft nur die Daten: 200 `{username, name}`, 401 bei falschen
+  Daten (eine Meldung für beide Fälle), 400 bei fehlenden Angaben/kaputtem JSON.
+  Keine Sitzung auf dem Server; wer angemeldet ist, merkt sich das Frontend (T02).
+- **Login im Frontend (S4-US08-T02):** Abschnitt „Test-Login“ in `app.js`.
+  `currentUser` ({username, name} oder null) in localStorage unter
+  `pendler-assistent.user`; Kopfzeile über `renderAccount()`, Dialog
+  `#login-dialog` (`<dialog>`, `openLogin(reason, onSuccess)`). Änderungen über
+  `setUser()`, das das DOM-Event `userchange` auslöst (auch bei Login in einem
+  anderen Tab). Neue Funktionen, die Login brauchen: `requireLogin("Name", aktion)`
+  – öffnet sonst den Dialog und führt die Aktion nach dem Login aus.
+- **Favoriten (US09):** Abschnitt „Favoriten“ in `app.js`. Favorit =
+  `{from, fromName, to, toName, accessible}` (ohne Uhrzeit), gleich wenn Start, Ziel
+  und `accessible` gleich sind. Je Nutzer in localStorage unter
+  `pendler-assistent.favorites.<username>`, max. `MAX_FAVORITES` (10). Speichern über
+  `toggleFavorite()` → `requireLogin("Favoriten", …)`. `useFavorite()` füllt das
+  Formular und ruft `runSearch()` (setzt `hasSearched`). Button-Zustand über
+  `renderFavoriteButton()`, aufgerufen bei Auswahl/Ungültig in Von/Nach, Tauschen,
+  Barrierefrei-Filter und `userchange`. Liste `#favorites` nur angemeldet sichtbar.
+  **Suchen und Beobachten bleiben ohne Login** (US08), nur Zusatzfunktionen wie
+  Favoriten (US09) sollen ihn verlangen. Nur Demo, kein Schutz für echten Betrieb.
 - **Tabs:** `showTab()` in `app.js`, Zustand im URL-Hash (`#suche`, `#beobachtet`).
 
 ## Konventionen
@@ -135,5 +160,6 @@ static/
 
 ## Nicht umsetzen (außerhalb des Scopes)
 
-Preise, Pünktlichkeitsstatistik, Favoriten mit festen Fahrzeiten, echtes Web Push,
-Service Worker, Login, Datenbank, Deployment.
+Preise, Pünktlichkeitsstatistik, Favoriten mit festen Fahrzeiten (Favoriten ohne Uhrzeit gibt es), echtes Web Push,
+Service Worker, echte Benutzerverwaltung (Registrierung, gehashte Passwörter,
+Sitzungen; erlaubt ist nur der Demo-Login aus `users.go`), Datenbank, Deployment.

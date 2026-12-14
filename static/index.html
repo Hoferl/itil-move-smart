@@ -12,7 +12,37 @@
 
   <header class="app app-header">
     <h1>MoveSmart</h1>
+    <!-- Test-Login (Sprint 4). Suchen und Beobachten gehen auch ohne Anmeldung. -->
+    <div class="account">
+      <button type="button" id="login-open" class="account-btn">Anmelden</button>
+      <span id="account-info" class="account-info" hidden>
+        <span id="account-name" class="account-name"></span>
+        <button type="button" id="logout" class="account-btn">Abmelden</button>
+      </span>
+    </div>
   </header>
+
+  <!-- Anmeldedialog (nur Demo-Zugänge, siehe README) -->
+  <dialog id="login-dialog" class="login-dialog" aria-labelledby="login-title">
+    <form id="login-form" novalidate>
+      <h2 id="login-title">Anmelden</h2>
+      <p id="login-reason" class="login-reason" hidden></p>
+      <p class="login-note">Suchen und Beobachten funktionieren auch ohne Anmeldung.</p>
+      <div class="field">
+        <label for="login-username">Benutzername</label>
+        <input id="login-username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      </div>
+      <div class="field">
+        <label for="login-password">Passwort</label>
+        <input id="login-password" type="password" autocomplete="current-password" required>
+      </div>
+      <p id="login-error" class="login-error" role="alert" hidden></p>
+      <div class="login-actions">
+        <button type="button" id="login-cancel" class="secondary">Abbrechen</button>
+        <button type="submit" id="login-submit" class="primary">Anmelden</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- Tab-Leiste, bleibt beim Scrollen oben sichtbar -->
   <nav class="tabs" role="tablist" aria-label="Bereiche">
@@ -28,6 +58,13 @@
 
     <!-- Tab "Suche" (User Story 1) -->
     <section id="panel-suche" class="tab-panel" role="tabpanel" aria-labelledby="tab-suche">
+      <!-- Favoriten (US09), nur sichtbar wenn angemeldet -->
+      <section id="favorites" class="favorites" aria-labelledby="favorites-title" hidden>
+        <h2 id="favorites-title">Meine Favoriten</h2>
+        <p id="favorites-empty" class="empty-hint">Noch keine Favoriten. Wähle Start und Ziel und tippe auf „Als Favorit speichern“.</p>
+        <ul id="favorites-list" class="favorites-list"></ul>
+      </section>
+
       <div class="panel">
         <form id="search-form" novalidate autocomplete="off">
           <div class="stop-fields">
@@ -58,6 +95,12 @@
             <input type="checkbox" id="accessible">
             <span aria-hidden="true">♿</span> Nur barrierefreie Verbindungen
           </label>
+
+          <!-- Favorit speichern (US09): braucht Anmeldung, siehe requireLogin() -->
+          <button type="button" id="favorite-toggle" class="favorite-btn" aria-pressed="false" disabled>
+            <span class="favorite-icon" aria-hidden="true">☆</span>
+            <span class="favorite-label">Als Favorit speichern</span>
+          </button>
 
           <button type="submit" class="primary">Verbindungen suchen</button>
         </form>
